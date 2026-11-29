@@ -1,4 +1,12 @@
 {
+  "5": {
+    "en": [
+      "Fix clickable timestamps for comments without replies and inside nested replies"
+    ],
+    "ru": [
+      "Исправлены кликабельные таймкоды в комментариях без ответов и внутри веток ответов"
+    ]
+  },
   "4": {
     "en": [
       "Clickable timestamps in comments: click a comment with timestamps to open a seekable list and jump directly to that moment"

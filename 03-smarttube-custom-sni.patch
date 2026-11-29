@@ -13,7 +13,7 @@ index 35466e810..41ac835cd 100644
  
      buildTypes {
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
-index 160c917d3..eea3b0af9 100644
+index 160c917d3..0a0cbb50a 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
 @@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
@@ -40,7 +40,12 @@ index 160c917d3..eea3b0af9 100644
      private Disposable mCommentsAction;
      private String mLiveChatKey;
      private String mCommentsKey;
-@@ -89,24 +97,11 @@ public class CommentsController extends BasePlayerController {
+@@ -85,28 +93,19 @@ public class CommentsController extends BasePlayerController {
+ 
+             @Override
+             public void onCommentClicked(CommentItem commentItem) {
+-                if (commentItem.isEmpty()) {
++                if (commentItem == null) {
                      return;
                  }
  
@@ -54,13 +59,16 @@ index 160c917d3..eea3b0af9 100644
 -                    public void onStart() {
 -                        loadComments(this, commentItem.getNestedCommentsKey());
 -                    }
--
++                if (handleCommentTimestamps(commentItem, title, true)) {
++                    return;
++                }
+ 
 -                    @Override
 -                    public void onCommentLongClicked(CommentItem commentItem) {
 -                        toggleLike(this, commentItem);
 -                    }
 -                };
-+                if (handleCommentTimestamps(commentItem, title, true)) {
++                if (commentItem.isEmpty()) {
 +                    return;
 +                }
  
@@ -69,7 +77,7 @@ index 160c917d3..eea3b0af9 100644
              }
  
              @Override
-@@ -167,6 +162,141 @@ public class CommentsController extends BasePlayerController {
+@@ -167,6 +166,137 @@ public class CommentsController extends BasePlayerController {
                  );
      }
  
@@ -87,7 +95,7 @@ index 160c917d3..eea3b0af9 100644
 +
 +            @Override
 +            public void onCommentClicked(CommentItem replyItem) {
-+                if (replyItem != null && !replyItem.isEmpty()) {
++                if (replyItem != null) {
 +                    handleCommentTimestamps(replyItem, title, false);
 +                }
 +            }
@@ -122,11 +130,7 @@ index 160c917d3..eea3b0af9 100644
 +            return false;
 +        }
 +
-+        boolean hasReplies = allowReplies
-+                && commentItem.getNestedCommentsKey() != null
-+                && commentItem.getReplyCount() != null
-+                && !commentItem.getReplyCount().trim().isEmpty()
-+                && !"0".equals(commentItem.getReplyCount().trim());
++        boolean hasReplies = allowReplies && !commentItem.isEmpty();
 +
 +        if (timestamps.size() == 1 && !hasReplies) {
 +            seekToTimestamp(timestamps.get(0).positionMs);
