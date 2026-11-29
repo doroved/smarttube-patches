@@ -12,6 +12,205 @@ index 35466e810..41ac835cd 100644
      }
  
      buildTypes {
+diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
+index 160c917d3..eea3b0af9 100644
+--- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
++++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
+@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
+ import android.content.Context;
+ import android.util.Pair;
+ 
++import com.liskovsoft.googlecommon.common.helpers.ServiceHelper;
+ import com.liskovsoft.mediaserviceinterfaces.data.CommentGroup;
+ import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
+ import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
+@@ -19,8 +20,15 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem
+ import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
+ import io.reactivex.disposables.Disposable;
+ 
++import java.util.ArrayList;
++import java.util.List;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
+ public class CommentsController extends BasePlayerController {
+     private static final String TAG = CommentsController.class.getSimpleName();
++    private static final Pattern TIMESTAMP_PATTERN = Pattern.compile("(?<!\\d)(?:(\\d{1,2}):)?(\\d{1,2}):(\\d{2})(?!\\d)");
++    private static final int MAX_TIMESTAMP_LABEL_LEN = 90;
+     private Disposable mCommentsAction;
+     private String mLiveChatKey;
+     private String mCommentsKey;
+@@ -89,24 +97,11 @@ public class CommentsController extends BasePlayerController {
+                     return;
+                 }
+ 
+-                CommentsReceiver nestedReceiver = new AbstractCommentsReceiver(getContext()) {
+-                    @Override
+-                    public void onLoadMore(CommentGroup commentGroup) {
+-                        loadComments(this, commentGroup.getNextCommentsKey());
+-                    }
+-
+-                    @Override
+-                    public void onStart() {
+-                        loadComments(this, commentItem.getNestedCommentsKey());
+-                    }
+-
+-                    @Override
+-                    public void onCommentLongClicked(CommentItem commentItem) {
+-                        toggleLike(this, commentItem);
+-                    }
+-                };
++                if (handleCommentTimestamps(commentItem, title, true)) {
++                    return;
++                }
+ 
+-                showDialog(nestedReceiver, title);
++                openNestedComments(commentItem, title);
+             }
+ 
+             @Override
+@@ -167,6 +162,141 @@ public class CommentsController extends BasePlayerController {
+                 );
+     }
+ 
++    private void openNestedComments(CommentItem commentItem, String title) {
++        CommentsReceiver nestedReceiver = new AbstractCommentsReceiver(getContext()) {
++            @Override
++            public void onLoadMore(CommentGroup commentGroup) {
++                loadComments(this, commentGroup.getNextCommentsKey());
++            }
++
++            @Override
++            public void onStart() {
++                loadComments(this, commentItem.getNestedCommentsKey());
++            }
++
++            @Override
++            public void onCommentClicked(CommentItem replyItem) {
++                if (replyItem != null && !replyItem.isEmpty()) {
++                    handleCommentTimestamps(replyItem, title, false);
++                }
++            }
++
++            @Override
++            public void onCommentLongClicked(CommentItem commentItem) {
++                toggleLike(this, commentItem);
++            }
++        };
++
++        showDialog(nestedReceiver, title);
++    }
++
++    private static final class TimestampItem {
++        final long positionMs;
++        final String label;
++
++        TimestampItem(long positionMs, String label) {
++            this.positionMs = positionMs;
++            this.label = label;
++        }
++    }
++
++    private boolean handleCommentTimestamps(CommentItem commentItem, String title, boolean allowReplies) {
++        if (getPlayer() == null || commentItem == null || commentItem.getMessage() == null) {
++            return false;
++        }
++
++        long durationMs = getPlayer().getDurationMs();
++        List<TimestampItem> timestamps = extractTimestamps(commentItem.getMessage(), durationMs);
++        if (timestamps.isEmpty()) {
++            return false;
++        }
++
++        boolean hasReplies = allowReplies
++                && commentItem.getNestedCommentsKey() != null
++                && commentItem.getReplyCount() != null
++                && !commentItem.getReplyCount().trim().isEmpty()
++                && !"0".equals(commentItem.getReplyCount().trim());
++
++        if (timestamps.size() == 1 && !hasReplies) {
++            seekToTimestamp(timestamps.get(0).positionMs);
++            return true;
++        }
++
++        AppDialogPresenter dialogPresenter = getAppDialogPresenter();
++        if (hasReplies) {
++            dialogPresenter.appendSingleButton(UiOptionItem.from(
++                    "\uD83D\uDCAC " + commentItem.getReplyCount(),
++                    optionItem -> openNestedComments(commentItem, title)));
++        }
++
++        for (TimestampItem item : timestamps) {
++            dialogPresenter.appendSingleButton(UiOptionItem.from(
++                    item.label,
++                    optionItem -> seekToTimestamp(item.positionMs)));
++        }
++
++        String dialogTitle = commentItem.getAuthorName() != null ? commentItem.getAuthorName() : title;
++        dialogPresenter.showDialog(dialogTitle);
++        return true;
++    }
++
++    private void seekToTimestamp(long positionMs) {
++        if (getPlayer() == null) {
++            return;
++        }
++
++        getPlayer().setPositionMs(positionMs);
++        getPlayer().setPlayWhenReady(true);
++        VideoStateController stateController = getController(VideoStateController.class);
++        if (stateController != null) {
++            stateController.onSeekPositionChanged(positionMs);
++        }
++        MessageHelpers.showMessage(getContext(), ServiceHelper.millisToTimeText(positionMs));
++    }
++
++    private static List<TimestampItem> extractTimestamps(String text, long durationMs) {
++        List<TimestampItem> result = new ArrayList<>();
++        String[] lines = text.split("\\r?\\n");
++
++        for (String rawLine : lines) {
++            String line = rawLine.trim();
++            if (line.isEmpty()) {
++                continue;
++            }
++
++            List<TimestampItem> lineItems = new ArrayList<>();
++            Matcher matcher = TIMESTAMP_PATTERN.matcher(line);
++            while (matcher.find()) {
++                String hoursStr = matcher.group(1);
++                int hours = hoursStr != null ? Integer.parseInt(hoursStr) : 0;
++                int minutes = Integer.parseInt(matcher.group(2));
++                int seconds = Integer.parseInt(matcher.group(3));
++
++                if (seconds >= 60 || (hoursStr != null && minutes >= 60)) {
++                    continue;
++                }
++
++                long positionMs = (hours * 3600L + minutes * 60L + seconds) * 1000L;
++                if (durationMs > 0 && positionMs > durationMs) {
++                    continue;
++                }
++
++                lineItems.add(new TimestampItem(positionMs, matcher.group(0)));
++            }
++
++            if (lineItems.size() == 1) {
++                String label = line.length() > MAX_TIMESTAMP_LABEL_LEN
++                        ? line.substring(0, MAX_TIMESTAMP_LABEL_LEN - 1) + "\u2026"
++                        : line;
++                result.add(new TimestampItem(lineItems.get(0).positionMs, label));
++            } else {
++                result.addAll(lineItems);
++            }
++        }
++
++        return result;
++    }
++
+     private void showDialog(CommentsReceiver receiver, String title) {
+         AppDialogPresenter appDialogPresenter = getAppDialogPresenter();
+ 
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java
 index c61dea07e..365bd74eb 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java

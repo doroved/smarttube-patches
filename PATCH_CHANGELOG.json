@@ -1,4 +1,12 @@
 {
+  "4": {
+    "en": [
+      "Clickable timestamps in comments: click a comment with timestamps to open a seekable list and jump directly to that moment"
+    ],
+    "ru": [
+      "Кликабельные таймкоды в комментариях: нажатие на комментарий с метками времени открывает список для быстрой перемотки видео"
+    ]
+  },
   "3": {
     "en": [
       "Fix live streams playback by restoring TV_SAMSUNG (DASH) and IOS (HLS) clients"
