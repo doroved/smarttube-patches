@@ -1,4 +1,12 @@
 {
+  "6": {
+    "en": [
+      "Keep only TV and TV_SAMSUNG playback clients (removed unreliable WEB and IOS clients)"
+    ],
+    "ru": [
+      "Оставлены только клиенты TV и TV_SAMSUNG (удалены нестабильные WEB и IOS)"
+    ]
+  },
   "5": {
     "en": [
       "Fix clickable timestamps for comments without replies and inside nested replies"
