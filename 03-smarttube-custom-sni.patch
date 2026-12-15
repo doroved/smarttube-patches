@@ -216,10 +216,10 @@ index 160c917d3..0a0cbb50a 100644
          AppDialogPresenter appDialogPresenter = getAppDialogPresenter();
  
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java
-index c61dea07e..365bd74eb 100644
+index 4fccd3e3a..a44051746 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java
-@@ -8,6 +8,7 @@ import com.google.android.exoplayer2.source.sabr.parser.exceptions.SabrReloadPla
+@@ -9,6 +9,7 @@ import com.google.android.exoplayer2.source.sabr.parser.exceptions.SabrStreamErr
  import com.liskovsoft.sharedutils.helpers.Helpers;
  import com.liskovsoft.sharedutils.helpers.MessageHelpers;
  import com.liskovsoft.sharedutils.mylogger.Log;
@@ -227,7 +227,7 @@ index c61dea07e..365bd74eb 100644
  import com.liskovsoft.smartyoutubetv2.common.R;
  import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
  import com.liskovsoft.smartyoutubetv2.common.app.models.playback.BasePlayerController;
-@@ -235,6 +236,9 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
+@@ -226,6 +227,9 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
          if (Helpers.startsWithAny(errorContent, "Unable to connect to")) {
              // No internet connection or WRONG DATE on the device
              // Recently this message starting to show for other unknown reasons
@@ -237,7 +237,7 @@ index c61dea07e..365bd74eb 100644
              if (!getPlayerTweaksData().isNetworkErrorFixingDisabled()) {
                  switchNextEngine();
              }
-@@ -444,6 +448,9 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
+@@ -435,6 +439,9 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
      }
  
      private int getNextEngine() {
@@ -298,7 +298,7 @@ index 568997149..c27b1383d 100644
          AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
  
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java
-index 1d36e2509..621739b8b 100644
+index 7ab3ee372..cd03cec41 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java
 @@ -39,6 +39,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
@@ -309,7 +309,7 @@ index 1d36e2509..621739b8b 100644
  import com.liskovsoft.sharedutils.okhttp.OkHttpManager;
  import com.liskovsoft.smartyoutubetv2.common.exoplayer.errors.DashDefaultLoadErrorHandlingPolicy;
  import com.liskovsoft.smartyoutubetv2.common.exoplayer.errors.SabrDefaultLoadErrorHandlingPolicy;
-@@ -134,6 +135,9 @@ public class ExoMediaSourceFactory {
+@@ -143,6 +144,9 @@ public class ExoMediaSourceFactory {
      private HttpDataSource.Factory buildHttpDataSourceFactory(boolean useBandwidthMeter, int readTimeoutMs) {
          PlayerTweaksData tweaksData = PlayerTweaksData.instance(mContext);
          int source = tweaksData.getPlayerDataSource();
@@ -364,7 +364,7 @@ index 80bf351f3..c784e04c2 100644
  </resources>
 \ No newline at end of file
 diff --git a/smarttubetv/build.gradle b/smarttubetv/build.gradle
-index 36fadb4e7..e43d5058e 100644
+index f13ab8b76..bab46df8d 100644
 --- a/smarttubetv/build.gradle
 +++ b/smarttubetv/build.gradle
 @@ -178,6 +178,9 @@ android {
@@ -378,7 +378,7 @@ index 36fadb4e7..e43d5058e 100644
  
  dependencies {
 diff --git a/smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/main/MainApplication.java b/smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/main/MainApplication.java
-index 8310e90b7..bf4990849 100644
+index 603978625..5d404a6f0 100644
 --- a/smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/main/MainApplication.java
 +++ b/smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/main/MainApplication.java
 @@ -1,5 +1,6 @@
@@ -397,7 +397,7 @@ index 8310e90b7..bf4990849 100644
  import com.liskovsoft.smartyoutubetv2.common.app.models.data.BrowseSection;
  import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
  import com.liskovsoft.smartyoutubetv2.common.app.views.AddDeviceView;
-@@ -37,6 +40,7 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.webbrowser.WebBrowserActivity;
+@@ -38,6 +41,7 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.webbrowser.WebBrowserActivity;
  
  import org.conscrypt.Conscrypt;
  
@@ -405,7 +405,7 @@ index 8310e90b7..bf4990849 100644
  import java.lang.Thread.UncaughtExceptionHandler;
  import java.security.Provider;
  import java.security.Security;
-@@ -83,6 +87,9 @@ public class MainApplication extends MultiDexApplication implements Configuratio
+@@ -84,6 +88,9 @@ public class MainApplication extends MultiDexApplication implements Configuratio
              }
          }
  
@@ -414,8 +414,8 @@ index 8310e90b7..bf4990849 100644
 +
          setupGlobalExceptionHandler();
          setupViewManager();
-     }
-@@ -98,6 +105,39 @@ public class MainApplication extends MultiDexApplication implements Configuratio
+         // A live stream with only a SABR URL is asked its head over it, before the player exists (e.g. a prefetch)
+@@ -101,6 +108,39 @@ public class MainApplication extends MultiDexApplication implements Configuratio
          return new Configuration.Builder().build();
      }
  
