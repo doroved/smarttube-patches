@@ -20,27 +20,47 @@ index 06c72855..1c4e44dc 100644
          // No command during one minute could be a sign of hanged connection.
          builder.readTimeout(60_000, TimeUnit.MILLISECONDS);
 diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/internal/FormatInfoWrapper.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/internal/FormatInfoWrapper.kt
-index d97984c3..9c3123a2 100644
+index 19599106..8aacfa79 100644
 --- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/internal/FormatInfoWrapper.kt
 +++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/service/internal/FormatInfoWrapper.kt
-@@ -23,20 +23,6 @@ internal object FormatInfoWrapper {
-     private val CLIENT_LIST = arrayOf(
-         Pair(AppClient.TV, ProviderType.LEGACY), // Supports auth. Fixes "please sign in" bug! (the best for Premium users)
-         Pair(AppClient.TV_SAMSUNG, ProviderType.LEGACY), // Supports auth. Still contains DASH formats
--        Pair(AppClient.WEB, ProviderType.INNERTUBE), // Fix video clip blocked in current location
--        Pair(AppClient.VISIONOS, ProviderType.LEGACY), // no url formats
--        Pair(AppClient.TV_DOWNGRADED, ProviderType.LEGACY), // works with old UAs like old Cobalt and old Xbox (non-tcl players)
--        Pair(AppClient.WEB_EMBED, ProviderType.LEGACY), // Restricted (18+) videos (not working)
--        //AppClient.ANDROID_REEL, // doesn't require pot and cipher (hangs on all engines)
--        Pair(AppClient.WEB_SAFARI, ProviderType.LEGACY),
--        Pair(AppClient.IOS, ProviderType.LEGACY),
--        Pair(AppClient.GEO, ProviderType.LEGACY), // Fix video clip blocked in current location
--        Pair(AppClient.MWEB, ProviderType.LEGACY), // single audio language
--        //AppClient.TV_LEGACY,
--        //AppClient.TV_EMBED, // single audio language
--        Pair(AppClient.ANDROID_VR, ProviderType.LEGACY), // doesn't require pot and cipher (often hangs?)
--        //AppClient.TV_SIMPLY, // hangs?
--        //AppClient.ANDROID_SDK_LESS, // doesn't require pot (hangs on Cronet!)
-     )
-     private var mActualClient: Pair<AppClient, ProviderType>? = null
-     private var mNextClient: Pair<AppClient, ProviderType>? = null
+@@ -145,7 +145,7 @@ internal object FormatInfoWrapper {
+                 return result
+             }
+ 
+-            nextClient = Helpers.getNextValue(CLIENT_LIST, nextClient)
++            nextClient = Helpers.getNextValue(getActiveClients(), nextClient)
+         } while (nextClient != beginClient)
+ 
+         return null
+@@ -198,22 +198,27 @@ internal object FormatInfoWrapper {
+         return MediaServiceData.instance()
+     }
+ 
++    private fun getActiveClients(): Array<Pair<AppClient, ProviderType>> {
++        val filtered = CLIENT_LIST.filter { it.first == AppClient.TV || it.first == AppClient.TV_SAMSUNG }.toTypedArray()
++        return if (filtered.isNotEmpty()) filtered else CLIENT_LIST
++    }
++
+     private fun getClient(): Pair<AppClient, ProviderType> {
+-        return mNextClient ?: CLIENT_LIST[0]
++        return mNextClient ?: getActiveClients()[0]
+     }
+ 
+     @JvmStatic
+     fun getActualClient(): AppClient {
+-        return (mNextClient ?: CLIENT_LIST[0]).first
++        return (mNextClient ?: getActiveClients()[0]).first
+     }
+ 
+     private fun switchNextClientInt() {
+-        mNextClient = Helpers.getNextValue(CLIENT_LIST, mActualClient)
++        mNextClient = Helpers.getNextValue(getActiveClients(), mActualClient)
+     }
+ 
+     private fun resetClientInt() {
+         mNextClient = null
+-        mActualClient = CLIENT_LIST[0]
++        mActualClient = getActiveClients()[0]
+         persistClient()
+     }
+ 
