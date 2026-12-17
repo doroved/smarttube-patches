@@ -216,7 +216,7 @@ index 160c917d3..0a0cbb50a 100644
          AppDialogPresenter appDialogPresenter = getAppDialogPresenter();
  
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java
-index 4fccd3e3a..a44051746 100644
+index 4fccd3e3a..0a4aebd1d 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java
 @@ -9,6 +9,7 @@ import com.google.android.exoplayer2.source.sabr.parser.exceptions.SabrStreamErr
@@ -227,6 +227,15 @@ index 4fccd3e3a..a44051746 100644
  import com.liskovsoft.smartyoutubetv2.common.R;
  import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
  import com.liskovsoft.smartyoutubetv2.common.app.models.playback.BasePlayerController;
+@@ -80,7 +81,7 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
+             mVideoLoaderController.reloadVideo();
+         } else if (isOfflineVideo() && !mBufferingDetector.isPlayable()) {
+             int requiredEngine = PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP;
+-            int customDns = PlayerTweaksData.DNS_TYPE_GOOGLE;
++            int customDns = PlayerTweaksData.DNS_TYPE_GOOGLE_DOH;
+             boolean isCustomEngineEnabled = getPlayerTweaksData().getPlayerDataSource() == requiredEngine;
+             boolean isCustomDnsEnabled = getPlayerTweaksData().getPreferredDnsType() == customDns;
+             boolean isCustomDnsActive = isCustomEngineEnabled && isCustomDnsEnabled;
 @@ -226,6 +227,9 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
          if (Helpers.startsWithAny(errorContent, "Unable to connect to")) {
              // No internet connection or WRONG DATE on the device
@@ -297,6 +306,47 @@ index 568997149..c27b1383d 100644
  
          AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
  
+diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/GeneralSettingsPresenter.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/GeneralSettingsPresenter.java
+index a3c5476ef..db95f9851 100644
+--- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/GeneralSettingsPresenter.java
++++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/GeneralSettingsPresenter.java
+@@ -728,6 +728,36 @@ public class GeneralSettingsPresenter extends BasePresenter<Void> {
+                 },
+                 mPlayerTweaksData.getPreferredDnsType() == PlayerTweaksData.DNS_TYPE_GOOGLE));
+ 
++        options.add(UiOptionItem.from("Cloudflare DNS",
++                getContext().getString(R.string.prefer_ipv4_desc),
++                option -> {
++                    // OkHttp is the only engine that supports custom DNS
++                    mPlayerTweaksData.setPlayerDataSource(PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP);
++                    mPlayerTweaksData.setPreferredDnsType(PlayerTweaksData.DNS_TYPE_CLOUDFLARE);
++                    mRestartApp = true;
++                },
++                mPlayerTweaksData.getPreferredDnsType() == PlayerTweaksData.DNS_TYPE_CLOUDFLARE));
++
++        options.add(UiOptionItem.from("Google DoH",
++                getContext().getString(R.string.prefer_ipv4_desc),
++                option -> {
++                    // OkHttp is the only engine that supports custom DNS
++                    mPlayerTweaksData.setPlayerDataSource(PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP);
++                    mPlayerTweaksData.setPreferredDnsType(PlayerTweaksData.DNS_TYPE_GOOGLE_DOH);
++                    mRestartApp = true;
++                },
++                mPlayerTweaksData.getPreferredDnsType() == PlayerTweaksData.DNS_TYPE_GOOGLE_DOH));
++
++        options.add(UiOptionItem.from("Cloudflare DoH",
++                getContext().getString(R.string.prefer_ipv4_desc),
++                option -> {
++                    // OkHttp is the only engine that supports custom DNS
++                    mPlayerTweaksData.setPlayerDataSource(PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP);
++                    mPlayerTweaksData.setPreferredDnsType(PlayerTweaksData.DNS_TYPE_CLOUDFLARE_DOH);
++                    mRestartApp = true;
++                },
++                mPlayerTweaksData.getPreferredDnsType() == PlayerTweaksData.DNS_TYPE_CLOUDFLARE_DOH));
++
+         settingsPresenter.appendRadioCategory(getContext().getString(R.string.preferred_dns), options);
+     }
+ 
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java
 index 7ab3ee372..cd03cec41 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java
@@ -319,8 +369,22 @@ index 7ab3ee372..cd03cec41 100644
          DefaultBandwidthMeter bandwidthMeter = useBandwidthMeter ? BANDWIDTH_METER : null;
          return source == PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP ? buildOkHttpDataSourceFactory(bandwidthMeter, readTimeoutMs) :
                          source == PlayerTweaksData.PLAYER_DATA_SOURCE_CRONET && CronetManager.getEngine(mContext) != null ? buildCronetDataSourceFactory(bandwidthMeter, readTimeoutMs) :
+diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerTweaksData.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerTweaksData.java
+index 6bc2228c4..6c05fcd2f 100644
+--- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerTweaksData.java
++++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerTweaksData.java
+@@ -51,6 +51,9 @@ public class PlayerTweaksData implements ProfileChangeListener {
+     public static final int DNS_TYPE_SYSTEM = GlobalPreferences.DNS_TYPE_SYSTEM;
+     public static final int DNS_TYPE_IPV4 = GlobalPreferences.DNS_TYPE_IPV4;
+     public static final int DNS_TYPE_GOOGLE = GlobalPreferences.DNS_TYPE_GOOGLE;
++    public static final int DNS_TYPE_CLOUDFLARE = GlobalPreferences.DNS_TYPE_CLOUDFLARE;
++    public static final int DNS_TYPE_GOOGLE_DOH = GlobalPreferences.DNS_TYPE_GOOGLE_DOH;
++    public static final int DNS_TYPE_CLOUDFLARE_DOH = GlobalPreferences.DNS_TYPE_CLOUDFLARE_DOH;
+     @SuppressLint("StaticFieldLeak")
+     private static PlayerTweaksData sInstance;
+     private final AppPrefs mPrefs;
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/utils/Utils.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/utils/Utils.java
-index 4bfbe6fb6..a1b26d4e0 100644
+index 4bfbe6fb6..b585ac2a1 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/utils/Utils.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/utils/Utils.java
 @@ -66,6 +66,7 @@ import com.liskovsoft.sharedutils.helpers.Helpers;
@@ -350,6 +414,15 @@ index 4bfbe6fb6..a1b26d4e0 100644
      }
  
      private static boolean preferOkHttp() {
+@@ -1314,7 +1318,7 @@ public class Utils {
+         if (error != null && Helpers.contains(error.getMessage(), "No address associated with hostname")) {
+             // java.net.UnknownHostException: Unable to resolve host "www.youtube.com": No address associated with hostname
+             PlayerTweaksData playerTweaksData = PlayerTweaksData.instance(context);
+-            int customDns = PlayerTweaksData.DNS_TYPE_IPV4;
++            int customDns = PlayerTweaksData.DNS_TYPE_GOOGLE_DOH;
+             if (playerTweaksData.getPreferredDnsType() != customDns) {
+                 playerTweaksData.setPreferredDnsType(customDns);
+                 // Restart app to reinit OkHttp internal objects
 diff --git a/common/src/ststable/res/values/update_urls.xml b/common/src/ststable/res/values/update_urls.xml
 index 80bf351f3..c784e04c2 100644
 --- a/common/src/ststable/res/values/update_urls.xml

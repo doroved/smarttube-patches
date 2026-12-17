@@ -1,4 +1,12 @@
 {
+  "7": {
+    "en": [
+      "Default DNS set to Google DoH (with custom SNI www.google.com); added Cloudflare DNS and Cloudflare DoH; fixed DNS auto-reset back to IPv4"
+    ],
+    "ru": [
+      "По умолчанию включён Google DoH (с подменой SNI www.google.com); добавлены Cloudflare DNS и Cloudflare DoH; исправлен сброс выбранного DNS обратно на IPv4"
+    ]
+  },
   "6": {
     "en": [
       "Keep only TV and TV_SAMSUNG playback clients (removed unreliable WEB and IOS clients)"
