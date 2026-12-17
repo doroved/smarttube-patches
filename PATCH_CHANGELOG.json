@@ -1,4 +1,12 @@
 {
+  "8": {
+    "en": [
+      "Full DNS fallback chain across all resolvers (DoH + plain DNS + System DNS) with localized human-friendly DNS error message"
+    ],
+    "ru": [
+      "Каскадный фолбэк по всем DNS по очереди (Google DoH -> Cloudflare DoH -> Google DNS -> Cloudflare DNS -> системный) и понятное локализованное сообщение об ошибке DNS"
+    ]
+  },
   "7": {
     "en": [
       "Default DNS set to Google DoH (with custom SNI www.google.com); added Cloudflare DNS and Cloudflare DoH; fixed DNS auto-reset back to IPv4"

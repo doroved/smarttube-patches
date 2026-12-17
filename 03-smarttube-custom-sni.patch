@@ -12,6 +12,54 @@ index 35466e810..41ac835cd 100644
      }
  
      buildTypes {
+diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/errors/CategoryEmptyError.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/errors/CategoryEmptyError.java
+index c7886a051..7f283b290 100644
+--- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/errors/CategoryEmptyError.java
++++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/errors/CategoryEmptyError.java
+@@ -9,6 +9,8 @@ import com.liskovsoft.smartyoutubetv2.common.R;
+ import com.liskovsoft.smartyoutubetv2.common.app.presenters.YTSignInPresenter;
+ import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
+ 
++import java.net.UnknownHostException;
++
+ public class CategoryEmptyError implements ErrorFragmentData {
+     private final Context mContext;
+     private final Throwable mError;
+@@ -28,12 +30,32 @@ public class CategoryEmptyError implements ErrorFragmentData {
+         String result = mContext.getString(R.string.msg_cant_load_content);
+         if (mError != null && !Helpers.containsAny(mError.getMessage(), "fromNullable result is null")) {
+             String className = mError.getClass().getSimpleName();
+-            result = String.format("%s: %s", className, Utils.getStackTraceAsString(mError));
+-            //result = mError.getMessage();
++            String techInfo = String.format("%s: %s", className, Utils.getStackTraceAsString(mError));
++            if (isDnsError(mError)) {
++                result = String.format("%s\n(%s)", mContext.getString(R.string.msg_dns_resolution_failed), techInfo);
++            } else {
++                result = techInfo;
++            }
+         }
+         return result;
+     }
+ 
++    private static boolean isDnsError(@Nullable Throwable error) {
++        Throwable current = error;
++        int depth = 0;
++        while (current != null && depth < 10) {
++            if (current instanceof UnknownHostException) {
++                return true;
++            }
++            if (Helpers.containsAny(current.getMessage(), "UnknownHostException", "Unable to resolve host", "No address associated with hostname")) {
++                return true;
++            }
++            current = current.getCause();
++            depth++;
++        }
++        return false;
++    }
++
+     @Override
+     public String getActionText() {
+         return mError != null && Helpers.startsWith(mError.getMessage(), "AuthError") ? mContext.getString(R.string.action_signin) : null;
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
 index 160c917d3..0a0cbb50a 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
@@ -423,6 +471,42 @@ index 4bfbe6fb6..b585ac2a1 100644
              if (playerTweaksData.getPreferredDnsType() != customDns) {
                  playerTweaksData.setPreferredDnsType(customDns);
                  // Restart app to reinit OkHttp internal objects
+diff --git a/common/src/main/res/values-ru/strings.xml b/common/src/main/res/values-ru/strings.xml
+index 3e36f45b1..da218055b 100644
+--- a/common/src/main/res/values-ru/strings.xml
++++ b/common/src/main/res/values-ru/strings.xml
+@@ -46,6 +46,7 @@
+     <string name="dialog_add_to_playlist">Добавить/Удалить из плейлиста</string>
+     <string name="msg_signed_users_only">Необходимо войти в вккаунт</string>
+     <string name="msg_cant_load_content">Не получилось загрузить содержимое.\n1) Включите историю просмотров.\n2) Проверьте дату и время на устройстве.\n3) Проверьте сетевое подключение.\n4) Проверьте настройки прокси.\n5) Попробуйте войти в аккаунт.\n6) Возможно, здесь ничего нет.</string>
++    <string name="msg_dns_resolution_failed">Не удалось получить IP-адрес сервера ни через один DNS (Google DoH, Cloudflare DoH, Google DNS, Cloudflare DNS, системный DNS). Проверьте подключение к интернету или настройки сети/роутера.</string>
+     <string name="title_video_presets">Профили видео</string>
+     <string name="settings_accounts">Аккаунты</string>
+     <string name="settings_left_panel">Настроить категории</string>
+diff --git a/common/src/main/res/values-uk/strings.xml b/common/src/main/res/values-uk/strings.xml
+index 87610cc32..388a388ab 100644
+--- a/common/src/main/res/values-uk/strings.xml
++++ b/common/src/main/res/values-uk/strings.xml
+@@ -47,6 +47,7 @@
+     <string name="dialog_add_to_playlist">Додати/Видалити із плейлиста</string>
+     <string name="msg_signed_users_only">Необхідно увійти в обліковий запис</string>
+     <string name="msg_cant_load_content">Не вдалося завантажити вміст.\n1) Увімкніть історію переглядів.\n2) Перевірте дату та час на пристрої.\n3) Перевірте мережеве з\`єднання.\n4) Перевірте налаштування проксі.\n5) Спробуйте увійти в обліковий запис.\n6) Можливо, тут нічого не має.</string>
++    <string name="msg_dns_resolution_failed">Не вдалося отримати IP-адресу сервера через жоден DNS (Google DoH, Cloudflare DoH, Google DNS, Cloudflare DNS, системний DNS). Перевірте підключення до інтернету або налаштування мережі/роутера.</string>
+     <string name="title_video_presets">Відео пресети</string>
+     <string name="settings_accounts">Облікові записи</string>
+     <string name="settings_left_panel">Налаштувати категорії</string>
+diff --git a/common/src/main/res/values/strings.xml b/common/src/main/res/values/strings.xml
+index 3498ffd19..379aeac4d 100644
+--- a/common/src/main/res/values/strings.xml
++++ b/common/src/main/res/values/strings.xml
+@@ -47,6 +47,7 @@
+     <string name="dialog_add_to_playlist">Add/Remove from playlist</string>
+     <string name="msg_signed_users_only">Signed users only</string>
+     <string name="msg_cant_load_content">Can\'t load content.\n1) Turn on watch history.\n2) Check date and time on the device.\n3) Check network connection.\n4) Check your proxy settings.\n5) Try to sign in to your account.\n6) Maybe there is nothing in here.</string>
++    <string name="msg_dns_resolution_failed">Failed to resolve server address through all available DNS servers (Google DoH, Cloudflare DoH, Google DNS, Cloudflare DNS, System DNS). Check your internet connection or router/network settings.</string>
+     <string name="title_video_presets">Video presets</string>
+     <string name="settings_accounts">Accounts</string>
+     <string name="settings_left_panel">Edit categories</string>
 diff --git a/common/src/ststable/res/values/update_urls.xml b/common/src/ststable/res/values/update_urls.xml
 index 80bf351f3..c784e04c2 100644
 --- a/common/src/ststable/res/values/update_urls.xml

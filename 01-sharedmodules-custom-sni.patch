@@ -817,7 +817,7 @@ index 0000000..4d9b84e
 +    }
 +}
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
-index 69ddef4..3acce13 100644
+index 69ddef4..4d1099b 100644
 --- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
 @@ -13,10 +13,13 @@ import okhttp3.CipherSuite;
@@ -842,17 +842,21 @@ index 69ddef4..3acce13 100644
  import java.security.KeyStore;
  import java.security.cert.CertificateException;
  import java.util.ArrayList;
-@@ -44,6 +48,9 @@ final class OkHttpCommons {
+@@ -44,6 +48,13 @@ final class OkHttpCommons {
      public static final long READ_TIMEOUT_MS = 20_000;
      public static final long WRITE_TIMEOUT_MS = 20_000;
      public static boolean enableProfiler = true;
++    private static final int FALLBACK_DNS_TIMEOUT_SEC = 2;
 +    private static volatile OkHttpClient sDohBootstrapClient;
-+    private static volatile Dns sGoogleDohDns;
-+    private static volatile Dns sCloudflareDohDns;
++    private static volatile Dns sGoogleDohDnsRaw;
++    private static volatile Dns sCloudflareDohDnsRaw;
++    private static volatile Dns sGooglePlainDnsDirect;
++    private static volatile Dns sCloudflarePlainDnsDirect;
++    private static volatile Dns sSystemIpv4FirstDns;
  
      private OkHttpCommons() {
  
-@@ -241,16 +248,41 @@ final class OkHttpCommons {
+@@ -241,16 +252,41 @@ final class OkHttpCommons {
              final SSLContext sslContext = SSLContext.getInstance("TLSv1.2");
              sslContext.init(null, trustAllCerts, new java.security.SecureRandom());
              // Create an ssl socket factory with our all-trusting manager
@@ -898,20 +902,24 @@ index 69ddef4..3acce13 100644
      /**
       * Fix for {@link okhttp3.internal.http2.StreamResetException}: stream was reset: CANCEL<br/>
       * Force HTTP 1.1 protocol<br/>
-@@ -282,12 +314,22 @@ final class OkHttpCommons {
-                     // May help with 'java.net.ProtocolException: Too many follow-up requests: 21'
-                     forceGoogleDns(okBuilder);
-                     break;
-+                case GlobalPreferences.DNS_TYPE_CLOUDFLARE:
-+                    forceCloudflareDns(okBuilder);
-+                    break;
-+                case GlobalPreferences.DNS_TYPE_GOOGLE_DOH:
-+                    forceGoogleDohDns(okBuilder);
-+                    break;
-+                case GlobalPreferences.DNS_TYPE_CLOUDFLARE_DOH:
-+                    forceCloudflareDohDns(okBuilder);
-+                    break;
-             }
+@@ -270,24 +306,13 @@ final class OkHttpCommons {
+         // NOTE: replaces the DNS above
+         if (GlobalPreferences.sInstance != null) {
+             int dnsType = GlobalPreferences.sInstance.getPreferredDnsType();
+-
+-            switch (dnsType) {
+-                case GlobalPreferences.DNS_TYPE_IPV4:
+-                    // Cause hangs and crashes (especially on Android 8 devices or Dune HD)
+-                    // NOTE: useful only on api <= 19
+-                    //forceIPv4Dns(okBuilder);
+-                    preferIPv4Dns(okBuilder); // alt method
+-                    break;
+-                case GlobalPreferences.DNS_TYPE_GOOGLE:
+-                    // May help with 'java.net.ProtocolException: Too many follow-up requests: 21'
+-                    forceGoogleDns(okBuilder);
+-                    break;
+-            }
++            okBuilder.dns(createFallbackDnsChain(dnsType));
          }
          setupProxy(okBuilder); // proxy configured in system props
          setupConnectionFix(okBuilder);
@@ -921,20 +929,91 @@ index 69ddef4..3acce13 100644
          fixStreamResetError(okBuilder); // Should I move the line to Retrofit utils?
          enableDecompression(okBuilder);
          //enableRateLimiter(okBuilder)
-@@ -358,6 +400,89 @@ final class OkHttpCommons {
+@@ -358,6 +383,182 @@ final class OkHttpCommons {
          okBuilder.dns(PublicDnsResolver.google());
      }
  
-+    private static void forceCloudflareDns(OkHttpClient.Builder okBuilder) {
-+        okBuilder.dns(PublicDnsResolver.cloudflare());
++    private static Dns createFallbackDnsChain(int preferredDnsType) {
++        final List<Dns> chain = new ArrayList<>();
++        switch (preferredDnsType) {
++            case GlobalPreferences.DNS_TYPE_GOOGLE_DOH:
++                addIfNotNull(chain, getGoogleDohDnsRaw());
++                addIfNotNull(chain, getCloudflareDohDnsRaw());
++                addIfNotNull(chain, getGooglePlainDnsDirect());
++                addIfNotNull(chain, getCloudflarePlainDnsDirect());
++                addIfNotNull(chain, getSystemIpv4FirstDns());
++                break;
++            case GlobalPreferences.DNS_TYPE_CLOUDFLARE_DOH:
++                addIfNotNull(chain, getCloudflareDohDnsRaw());
++                addIfNotNull(chain, getGoogleDohDnsRaw());
++                addIfNotNull(chain, getCloudflarePlainDnsDirect());
++                addIfNotNull(chain, getGooglePlainDnsDirect());
++                addIfNotNull(chain, getSystemIpv4FirstDns());
++                break;
++            case GlobalPreferences.DNS_TYPE_GOOGLE:
++                addIfNotNull(chain, getGooglePlainDnsDirect());
++                addIfNotNull(chain, getCloudflarePlainDnsDirect());
++                addIfNotNull(chain, getGoogleDohDnsRaw());
++                addIfNotNull(chain, getCloudflareDohDnsRaw());
++                addIfNotNull(chain, getSystemIpv4FirstDns());
++                break;
++            case GlobalPreferences.DNS_TYPE_CLOUDFLARE:
++                addIfNotNull(chain, getCloudflarePlainDnsDirect());
++                addIfNotNull(chain, getGooglePlainDnsDirect());
++                addIfNotNull(chain, getCloudflareDohDnsRaw());
++                addIfNotNull(chain, getGoogleDohDnsRaw());
++                addIfNotNull(chain, getSystemIpv4FirstDns());
++                break;
++            case GlobalPreferences.DNS_TYPE_IPV4:
++                addIfNotNull(chain, getSystemIpv4FirstDns());
++                addIfNotNull(chain, getGoogleDohDnsRaw());
++                addIfNotNull(chain, getCloudflareDohDnsRaw());
++                addIfNotNull(chain, getGooglePlainDnsDirect());
++                addIfNotNull(chain, getCloudflarePlainDnsDirect());
++                break;
++            case GlobalPreferences.DNS_TYPE_SYSTEM:
++            default:
++                addIfNotNull(chain, Dns.SYSTEM);
++                addIfNotNull(chain, getGoogleDohDnsRaw());
++                addIfNotNull(chain, getCloudflareDohDnsRaw());
++                addIfNotNull(chain, getGooglePlainDnsDirect());
++                addIfNotNull(chain, getCloudflarePlainDnsDirect());
++                break;
++        }
++
++        return hostname -> {
++            UnknownHostException lastUnknownHost = null;
++            Throwable lastError = null;
++            for (Dns resolver : chain) {
++                try {
++                    List<InetAddress> addresses = resolver.lookup(hostname);
++                    if (addresses != null && !addresses.isEmpty()) {
++                        return addresses;
++                    }
++                } catch (UnknownHostException e) {
++                    lastUnknownHost = e;
++                    lastError = e;
++                    Log.w(TAG, "DNS lookup failed for " + hostname + ": " + e.getMessage());
++                } catch (Throwable e) {
++                    lastError = e;
++                    Log.w(TAG, "DNS lookup error for " + hostname + ": " + e.getMessage());
++                }
++            }
++            if (lastUnknownHost != null) {
++                throw lastUnknownHost;
++            }
++            UnknownHostException uhe = new UnknownHostException("Unable to resolve host \"" + hostname + "\": No address associated with hostname");
++            if (lastError != null) {
++                uhe.initCause(lastError);
++            }
++            throw uhe;
++        };
 +    }
 +
-+    private static void forceGoogleDohDns(OkHttpClient.Builder okBuilder) {
-+        okBuilder.dns(getGoogleDohDns());
-+    }
-+
-+    private static void forceCloudflareDohDns(OkHttpClient.Builder okBuilder) {
-+        okBuilder.dns(getCloudflareDohDns());
++    private static void addIfNotNull(List<Dns> list, Dns dns) {
++        if (dns != null) {
++            list.add(dns);
++        }
 +    }
 +
 +    private static OkHttpClient getDohBootstrapClient() {
@@ -942,9 +1021,9 @@ index 69ddef4..3acce13 100644
 +            synchronized (OkHttpCommons.class) {
 +                if (sDohBootstrapClient == null) {
 +                    OkHttpClient.Builder bootstrapBuilder = new OkHttpClient.Builder();
-+                    bootstrapBuilder.connectTimeout(5, TimeUnit.SECONDS);
-+                    bootstrapBuilder.readTimeout(5, TimeUnit.SECONDS);
-+                    bootstrapBuilder.writeTimeout(5, TimeUnit.SECONDS);
++                    bootstrapBuilder.connectTimeout(FALLBACK_DNS_TIMEOUT_SEC, TimeUnit.SECONDS);
++                    bootstrapBuilder.readTimeout(FALLBACK_DNS_TIMEOUT_SEC, TimeUnit.SECONDS);
++                    bootstrapBuilder.writeTimeout(FALLBACK_DNS_TIMEOUT_SEC, TimeUnit.SECONDS);
 +                    setupProxy(bootstrapBuilder);
 +                    setupConnectionFix(bootstrapBuilder);
 +                    configureToIgnoreCertificate(bootstrapBuilder);
@@ -957,60 +1036,130 @@ index 69ddef4..3acce13 100644
 +        return sDohBootstrapClient;
 +    }
 +
-+    private static Dns getGoogleDohDns() {
-+        if (sGoogleDohDns == null) {
++    private static Dns getGoogleDohDnsRaw() {
++        if (sGoogleDohDnsRaw == null) {
 +            synchronized (OkHttpCommons.class) {
-+                if (sGoogleDohDns == null) {
-+                    sGoogleDohDns = createDohDnsWithFallback("https://dns.google/dns-query", "8.8.8.8", "8.8.4.4");
++                if (sGoogleDohDnsRaw == null) {
++                    sGoogleDohDnsRaw = createDohDnsRaw("https://dns.google/dns-query", "8.8.8.8", "8.8.4.4");
 +                }
 +            }
 +        }
-+        return sGoogleDohDns;
++        return sGoogleDohDnsRaw;
 +    }
 +
-+    private static Dns getCloudflareDohDns() {
-+        if (sCloudflareDohDns == null) {
++    private static Dns getCloudflareDohDnsRaw() {
++        if (sCloudflareDohDnsRaw == null) {
 +            synchronized (OkHttpCommons.class) {
-+                if (sCloudflareDohDns == null) {
-+                    sCloudflareDohDns = createDohDnsWithFallback("https://cloudflare-dns.com/dns-query", "1.1.1.1", "1.0.0.1");
++                if (sCloudflareDohDnsRaw == null) {
++                    sCloudflareDohDnsRaw = createDohDnsRaw("https://cloudflare-dns.com/dns-query", "1.1.1.1", "1.0.0.1");
 +                }
 +            }
 +        }
-+        return sCloudflareDohDns;
++        return sCloudflareDohDnsRaw;
 +    }
 +
-+    private static Dns createDohDnsWithFallback(String dohUrl, String primaryIp, String secondaryIp) {
++    private static Dns getGooglePlainDnsDirect() {
++        if (sGooglePlainDnsDirect == null) {
++            synchronized (OkHttpCommons.class) {
++                if (sGooglePlainDnsDirect == null) {
++                    sGooglePlainDnsDirect = PublicDnsResolver.googleDirect(FALLBACK_DNS_TIMEOUT_SEC);
++                }
++            }
++        }
++        return sGooglePlainDnsDirect;
++    }
++
++    private static Dns getCloudflarePlainDnsDirect() {
++        if (sCloudflarePlainDnsDirect == null) {
++            synchronized (OkHttpCommons.class) {
++                if (sCloudflarePlainDnsDirect == null) {
++                    sCloudflarePlainDnsDirect = PublicDnsResolver.cloudflareDirect(FALLBACK_DNS_TIMEOUT_SEC);
++                }
++            }
++        }
++        return sCloudflarePlainDnsDirect;
++    }
++
++    private static Dns getSystemIpv4FirstDns() {
++        if (sSystemIpv4FirstDns == null) {
++            synchronized (OkHttpCommons.class) {
++                if (sSystemIpv4FirstDns == null) {
++                    sSystemIpv4FirstDns = new OkHttpDNSSelector(OkHttpDNSSelector.IPvMode.IPV4_FIRST);
++                }
++            }
++        }
++        return sSystemIpv4FirstDns;
++    }
++
++    private static Dns createDohDnsRaw(String dohUrl, String primaryIp, String secondaryIp) {
 +        try {
 +            HttpUrl url = HttpUrl.parse(dohUrl);
 +            if (url == null) {
-+                return Dns.SYSTEM;
++                return null;
 +            }
-+            DnsOverHttps doh = new DnsOverHttps.Builder()
++            return new DnsOverHttps.Builder()
 +                    .client(getDohBootstrapClient())
 +                    .url(url)
 +                    .bootstrapDnsHosts(InetAddress.getByName(primaryIp), InetAddress.getByName(secondaryIp))
 +                    .includeIPv6(false)
 +                    .build();
-+            return hostname -> {
-+                try {
-+                    List<InetAddress> addresses = doh.lookup(hostname);
-+                    if (addresses != null && !addresses.isEmpty()) {
-+                        return addresses;
-+                    }
-+                } catch (Throwable e) {
-+                    Log.w(TAG, "DoH lookup failed for " + hostname + ", falling back to system DNS: " + e.getMessage());
-+                }
-+                return Dns.SYSTEM.lookup(hostname);
-+            };
 +        } catch (UnknownHostException e) {
 +            Log.e(TAG, "Failed to initialize DoH resolver for " + dohUrl + ": " + e.getMessage());
-+            return Dns.SYSTEM;
++            return null;
 +        }
 +    }
 +
      /**
       * Usage: `OkHttpClient newClient = wrapDns(client)`<br></br>
       * https://github.com/square/okhttp/blob/master/okhttp-dnsoverhttps/src/test/java/okhttp3/dnsoverhttps/DohProviders.java
+diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java
+index 7fb25bf..a471d63 100644
+--- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java
++++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java
+@@ -23,8 +23,14 @@ import java.util.List;
+ public class PublicDnsResolver implements Dns {
+     private final Resolver primaryResolver;
+     private final Resolver fallbackResolver;
++    private final boolean fallbackToSystem;
+ 
+     private PublicDnsResolver(String primaryDns, String fallbackDns, int timeoutSec) {
++        this(primaryDns, fallbackDns, timeoutSec, true);
++    }
++
++    private PublicDnsResolver(String primaryDns, String fallbackDns, int timeoutSec, boolean fallbackToSystem) {
++        this.fallbackToSystem = fallbackToSystem;
+         try {
+             primaryResolver = new SimpleResolver(primaryDns);
+             primaryResolver.setTimeout(timeoutSec);
+@@ -55,7 +61,10 @@ public class PublicDnsResolver implements Dns {
+ 
+         // Fallback to system DNS only if nothing was resolved
+         if (result.isEmpty()) {
+-            return Dns.SYSTEM.lookup(hostname);
++            if (fallbackToSystem) {
++                return Dns.SYSTEM.lookup(hostname);
++            }
++            throw new UnknownHostException("Unable to resolve host \"" + hostname + "\": No address associated with hostname");
+         }
+ 
+         return result;
+@@ -123,8 +132,16 @@ public class PublicDnsResolver implements Dns {
+         return new PublicDnsResolver("8.8.8.8", "8.8.4.4", 5);
+     }
+ 
++    public static Dns googleDirect(int timeoutSec) {
++        return new PublicDnsResolver("8.8.8.8", "8.8.4.4", timeoutSec, false);
++    }
++
+     public static Dns cloudflare() {
+         return new PublicDnsResolver("1.1.1.1", "1.0.0.1", 5);
+     }
++
++    public static Dns cloudflareDirect(int timeoutSec) {
++        return new PublicDnsResolver("1.1.1.1", "1.0.0.1", timeoutSec, false);
++    }
+ }
+ 
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/GlobalPreferences.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/GlobalPreferences.java
 index 8e39ade..43b63b3 100644
 --- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/GlobalPreferences.java
