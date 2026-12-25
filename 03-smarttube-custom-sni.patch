@@ -61,18 +61,27 @@ index c7886a051..7f283b290 100644
      public String getActionText() {
          return mError != null && Helpers.startsWith(mError.getMessage(), "AuthError") ? mContext.getString(R.string.action_signin) : null;
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
-index 160c917d3..0a0cbb50a 100644
+index 160c917d3..2e4c07197 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
-@@ -3,6 +3,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
+@@ -1,8 +1,16 @@
+ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
+ 
  import android.content.Context;
++import android.graphics.Typeface;
++import android.os.Handler;
++import android.os.Looper;
++import android.text.SpannableString;
++import android.text.Spanned;
++import android.text.style.ForegroundColorSpan;
++import android.text.style.StyleSpan;
  import android.util.Pair;
  
 +import com.liskovsoft.googlecommon.common.helpers.ServiceHelper;
  import com.liskovsoft.mediaserviceinterfaces.data.CommentGroup;
  import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
  import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
-@@ -19,8 +20,15 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem
+@@ -19,8 +27,21 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem
  import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
  import io.reactivex.disposables.Disposable;
  
@@ -85,10 +94,16 @@ index 160c917d3..0a0cbb50a 100644
      private static final String TAG = CommentsController.class.getSimpleName();
 +    private static final Pattern TIMESTAMP_PATTERN = Pattern.compile("(?<!\\d)(?:(\\d{1,2}):)?(\\d{1,2}):(\\d{2})(?!\\d)");
 +    private static final int MAX_TIMESTAMP_LABEL_LEN = 90;
++    private static final long TIMESTAMP_PULSE_INTERVAL_MS = 650L;
++    private static final int ACTIVE_DOT_COLOR_BRIGHT = 0xFFFF3B30;
++    private static final int ACTIVE_DOT_COLOR_DIM = 0x55FF3B30;
++    private static final String ACTIVE_DOT_PREFIX = "\u25CF ";
++    private final Handler mTimestampHandler = new Handler(Looper.getMainLooper());
++    private Runnable mTimestampTicker;
      private Disposable mCommentsAction;
      private String mLiveChatKey;
      private String mCommentsKey;
-@@ -85,28 +93,19 @@ public class CommentsController extends BasePlayerController {
+@@ -85,28 +106,19 @@ public class CommentsController extends BasePlayerController {
  
              @Override
              public void onCommentClicked(CommentItem commentItem) {
@@ -125,7 +140,25 @@ index 160c917d3..0a0cbb50a 100644
              }
  
              @Override
-@@ -167,6 +166,137 @@ public class CommentsController extends BasePlayerController {
+@@ -151,9 +163,17 @@ public class CommentsController extends BasePlayerController {
+     }
+ 
+     private void disposeActions() {
++        stopTimestampTicker();
+         RxHelper.disposeActions(mCommentsAction);
+     }
+ 
++    private void stopTimestampTicker() {
++        if (mTimestampTicker != null) {
++            mTimestampHandler.removeCallbacks(mTimestampTicker);
++            mTimestampTicker = null;
++        }
++    }
++
+     private void loadComments(CommentsReceiver receiver, String commentsKey) {
+         disposeActions();
+ 
+@@ -167,6 +187,244 @@ public class CommentsController extends BasePlayerController {
                  );
      }
  
@@ -189,18 +222,125 @@ index 160c917d3..0a0cbb50a 100644
 +        if (hasReplies) {
 +            dialogPresenter.appendSingleButton(UiOptionItem.from(
 +                    "\uD83D\uDCAC " + commentItem.getReplyCount(),
-+                    optionItem -> openNestedComments(commentItem, title)));
++                    optionItem -> {
++                        stopTimestampTicker();
++                        openNestedComments(commentItem, title);
++                    }));
 +        }
 +
-+        for (TimestampItem item : timestamps) {
-+            dialogPresenter.appendSingleButton(UiOptionItem.from(
-+                    item.label,
-+                    optionItem -> seekToTimestamp(item.positionMs)));
++        stopTimestampTicker();
++        long initialPosMs = getPlayer().getPositionMs();
++        int initialActiveIdx = findActiveTimestampIndex(timestamps, initialPosMs);
++        final List<UiOptionItem> optionItems = new ArrayList<>(timestamps.size());
++        // state[0] = activeIdx, state[1] = dotBright (1 = bright, 0 = dim)
++        final int[] state = new int[] { initialActiveIdx, 1 };
++
++        for (int i = 0; i < timestamps.size(); i++) {
++            final TimestampItem item = timestamps.get(i);
++            boolean isActive = (i == initialActiveIdx);
++            CharSequence initialTitle = isActive ? formatActiveTimestampLabel(item.label, true) : item.label;
++            UiOptionItem option = (UiOptionItem) UiOptionItem.from(
++                    initialTitle,
++                    optionItem -> {
++                        seekToTimestamp(item.positionMs);
++                        updateTimestampHighlight(timestamps, optionItems, state, item.positionMs, true, true);
++                        getAppDialogPresenter().refreshItems();
++                    },
++                    isActive);
++            optionItems.add(option);
++            dialogPresenter.appendSingleButton(option);
 +        }
 +
 +        String dialogTitle = commentItem.getAuthorName() != null ? commentItem.getAuthorName() : title;
 +        dialogPresenter.showDialog(dialogTitle);
++        startTimestampTicker(timestamps, optionItems, state);
 +        return true;
++    }
++
++    private void startTimestampTicker(List<TimestampItem> timestamps, List<UiOptionItem> optionItems, int[] state) {
++        stopTimestampTicker();
++        final boolean[] seenVisible = new boolean[] { false };
++        final int[] missedTicks = new int[] { 0 };
++        mTimestampTicker = new Runnable() {
++            @Override
++            public void run() {
++                if (mTimestampTicker != this || getPlayer() == null) {
++                    stopTimestampTicker();
++                    return;
++                }
++
++                long posMs = getPlayer().getPositionMs();
++                boolean isPlaying = getPlayer().isPlaying();
++                updateTimestampHighlight(timestamps, optionItems, state, posMs, isPlaying, false);
++
++                boolean stillVisible = getAppDialogPresenter().refreshItems();
++                if (stillVisible) {
++                    seenVisible[0] = true;
++                    missedTicks[0] = 0;
++                } else if (seenVisible[0] || ++missedTicks[0] > 10) {
++                    stopTimestampTicker();
++                    return;
++                }
++
++                mTimestampHandler.postDelayed(this, TIMESTAMP_PULSE_INTERVAL_MS);
++            }
++        };
++        mTimestampHandler.postDelayed(mTimestampTicker, TIMESTAMP_PULSE_INTERVAL_MS);
++    }
++
++    private static void updateTimestampHighlight(
++            List<TimestampItem> timestamps,
++            List<UiOptionItem> optionItems,
++            int[] state,
++            long positionMs,
++            boolean isPlaying,
++            boolean forceBright) {
++        int prevActiveIdx = state[0];
++        int newActiveIdx = findActiveTimestampIndex(timestamps, positionMs);
++
++        if (prevActiveIdx != newActiveIdx) {
++            if (prevActiveIdx >= 0 && prevActiveIdx < optionItems.size()) {
++                optionItems.get(prevActiveIdx).setTitle(timestamps.get(prevActiveIdx).label);
++            }
++            state[0] = newActiveIdx;
++            state[1] = 1;
++            if (newActiveIdx >= 0 && newActiveIdx < optionItems.size()) {
++                optionItems.get(newActiveIdx).setTitle(formatActiveTimestampLabel(timestamps.get(newActiveIdx).label, true));
++            }
++            return;
++        }
++
++        if (newActiveIdx >= 0 && newActiveIdx < optionItems.size()) {
++            int nextBright = (forceBright || !isPlaying) ? 1 : (state[1] == 1 ? 0 : 1);
++            if (nextBright != state[1] || forceBright) {
++                state[1] = nextBright;
++                optionItems.get(newActiveIdx).setTitle(formatActiveTimestampLabel(timestamps.get(newActiveIdx).label, nextBright == 1));
++            }
++        }
++    }
++
++    private static int findActiveTimestampIndex(List<TimestampItem> timestamps, long positionMs) {
++        int activeIdx = -1;
++        long bestPosMs = -1;
++        for (int i = 0; i < timestamps.size(); i++) {
++            long tsPos = timestamps.get(i).positionMs;
++            if (tsPos <= positionMs && tsPos >= bestPosMs) {
++                bestPosMs = tsPos;
++                activeIdx = i;
++            }
++        }
++        return activeIdx;
++    }
++
++    private static CharSequence formatActiveTimestampLabel(String label, boolean bright) {
++        SpannableString spannable = new SpannableString(ACTIVE_DOT_PREFIX + label);
++        spannable.setSpan(
++                new ForegroundColorSpan(bright ? ACTIVE_DOT_COLOR_BRIGHT : ACTIVE_DOT_COLOR_DIM),
++                0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        spannable.setSpan(
++                new StyleSpan(Typeface.BOLD),
++                ACTIVE_DOT_PREFIX.length(), spannable.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        return spannable;
 +    }
 +
 +    private void seekToTimestamp(long positionMs) {
@@ -304,6 +444,36 @@ index 4fccd3e3a..0a4aebd1d 100644
          int currentEngine = getPlayerTweaksData().getPlayerDataSource();
          Integer[] engineList = Utils.skipCronet() ?
                  new Integer[] { PlayerTweaksData.PLAYER_DATA_SOURCE_DEFAULT, PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP } :
+diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/UiOptionItem.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/UiOptionItem.java
+index ca254568d..8b4474323 100644
+--- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/UiOptionItem.java
++++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/UiOptionItem.java
+@@ -125,6 +125,10 @@ public class UiOptionItem implements OptionItem {
+         return mTitle;
+     }
+ 
++    public void setTitle(CharSequence title) {
++        mTitle = title;
++    }
++
+     @Override
+     public CharSequence getDescription() {
+         return mDescription;
+diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/AppDialogPresenter.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/AppDialogPresenter.java
+index b7c176a12..706d6b97e 100644
+--- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/AppDialogPresenter.java
++++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/AppDialogPresenter.java
+@@ -143,6 +143,10 @@ public class AppDialogPresenter extends BasePresenter<AppDialogView> {
+         }
+     }
+ 
++    public boolean refreshItems() {
++        return getView() != null && getView().refreshItems();
++    }
++
+     public void goBack() {
+         if (getView() != null) {
+             getView().goBack();
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/AboutSettingsPresenter.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/AboutSettingsPresenter.java
 index 0d9162bf9..df81fcd51 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/presenters/settings/AboutSettingsPresenter.java
@@ -395,6 +565,18 @@ index a3c5476ef..db95f9851 100644
          settingsPresenter.appendRadioCategory(getContext().getString(R.string.preferred_dns), options);
      }
  
+diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/views/AppDialogView.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/views/AppDialogView.java
+index 8be909a3d..8e63dae24 100644
+--- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/views/AppDialogView.java
++++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/views/AppDialogView.java
+@@ -15,4 +15,7 @@ public interface AppDialogView {
+     boolean isOverlay();
+     boolean isPaused();
+     int getViewId();
++    default boolean refreshItems() {
++        return false;
++    }
+ }
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java
 index 7ab3ee372..cd03cec41 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java
@@ -534,6 +716,156 @@ index f13ab8b76..bab46df8d 100644
  }
  
  dependencies {
+diff --git a/smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/dialogs/AppDialogFragment.java b/smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/dialogs/AppDialogFragment.java
+index 1b4a6bbd3..cd49270e7 100644
+--- a/smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/dialogs/AppDialogFragment.java
++++ b/smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/dialogs/AppDialogFragment.java
+@@ -4,6 +4,7 @@ import android.app.Fragment;
+ import android.app.FragmentTransaction;
+ import android.content.Context;
+ import android.os.Bundle;
++import android.util.Pair;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.ViewGroup;
+@@ -11,14 +12,17 @@ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ import androidx.leanback.preference.LeanbackPreferenceFragment;
+ import androidx.leanback.preference.LeanbackSettingsFragment;
++import androidx.leanback.widget.VerticalGridView;
+ import androidx.preference.ListPreference;
+ import androidx.preference.MultiSelectListPreference;
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceFragment;
+ import androidx.preference.PreferenceScreen;
++import androidx.recyclerview.widget.RecyclerView;
+ import com.liskovsoft.sharedutils.helpers.Helpers;
+ import com.liskovsoft.sharedutils.mylogger.Log;
+ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
++import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
+ import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
+ import com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView;
+ import com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity;
+@@ -34,6 +38,7 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.dialogs.other.StringListPreferenceDi
+ import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.preference.LeanbackListPreferenceDialogFragment;
+ import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
+ 
++import java.util.ArrayList;
+ import java.util.List;
+ 
+ @SuppressWarnings("deprecation")
+@@ -290,6 +295,18 @@ public class AppDialogFragment extends LeanbackSettingsFragment implements AppDi
+         return mId;
+     }
+ 
++    @Override
++    public boolean refreshItems() {
++        if (!isAdded() || getChildFragmentManager() == null) {
++            return false;
++        }
++        Fragment current = getChildFragmentManager().findFragmentByTag(PREFERENCE_FRAGMENT_TAG);
++        if (current instanceof AppPreferenceFragment && current.isAdded() && current.getView() != null) {
++            return ((AppPreferenceFragment) current).refreshSingleButtons();
++        }
++        return false;
++    }
++
+     public void onFinish() {
+         mPresenter.onFinish();
+     }
+@@ -301,6 +318,8 @@ public class AppDialogFragment extends LeanbackSettingsFragment implements AppDi
+         private AppPreferenceManager mManager;
+         private CharSequence mTitle;
+         private boolean mIsTransparent;
++        private final List<Pair<OptionItem, Preference>> mBoundButtons = new ArrayList<>();
++        private int mInitialFocusPosition = -1;
+ 
+         @Override
+         public void onCreatePreferences(Bundle bundle, String s) {
+@@ -328,6 +347,41 @@ public class AppDialogFragment extends LeanbackSettingsFragment implements AppDi
+             return view;
+         }
+ 
++        @Override
++        public void onViewCreated(View view, Bundle savedInstanceState) {
++            super.onViewCreated(view, savedInstanceState);
++            applyInitialFocusIfNeeded();
++        }
++
++        private void applyInitialFocusIfNeeded() {
++            if (mInitialFocusPosition <= 0) {
++                return;
++            }
++            final int targetPos = mInitialFocusPosition;
++            mInitialFocusPosition = -1;
++            RecyclerView listView = getListView();
++            if (listView == null) {
++                return;
++            }
++            listView.post(() -> {
++                if (!isAdded() || getListView() == null) {
++                    return;
++                }
++                RecyclerView rv = getListView();
++                if (rv instanceof VerticalGridView) {
++                    ((VerticalGridView) rv).setSelectedPosition(targetPos);
++                } else {
++                    rv.scrollToPosition(targetPos);
++                    rv.post(() -> {
++                        RecyclerView.ViewHolder vh = rv.findViewHolderForAdapterPosition(targetPos);
++                        if (vh != null && vh.itemView != null) {
++                            vh.itemView.requestFocus();
++                        }
++                    });
++                }
++            });
++        }
++
+         private void initPrefs() {
+             PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(mExtractedContext);
+             setPreferenceScreen(screen);
+@@ -338,15 +392,40 @@ public class AppDialogFragment extends LeanbackSettingsFragment implements AppDi
+         }
+ 
+         private void addPreferences(PreferenceScreen screen) {
++            mBoundButtons.clear();
++            mInitialFocusPosition = -1;
+             if (mCategories != null) {
+                 for (OptionCategory category : mCategories) {
+                     if (category.options != null) {
+-                        screen.addPreference(mManager.createPreference(category));
++                        Preference pref = mManager.createPreference(category);
++                        if (pref != null) {
++                            screen.addPreference(pref);
++                            if (category.type == OptionCategory.TYPE_SINGLE_BUTTON && category.options.size() == 1) {
++                                OptionItem item = category.options.get(0);
++                                mBoundButtons.add(new Pair<>(item, pref));
++                                if (item.isSelected() && mInitialFocusPosition < 0) {
++                                    mInitialFocusPosition = screen.getPreferenceCount() - 1;
++                                }
++                            }
++                        }
+                     }
+                 }
+             }
+         }
+ 
++        public boolean refreshSingleButtons() {
++            if (!isAdded() || getView() == null || mBoundButtons.isEmpty()) {
++                return false;
++            }
++            for (Pair<OptionItem, Preference> pair : mBoundButtons) {
++                CharSequence newTitle = pair.first.getTitle();
++                if (pair.second.getTitle() != newTitle) {
++                    pair.second.setTitle(newTitle);
++                }
++            }
++            return true;
++        }
++
+         @Override
+         public void onDisplayPreferenceDialog(Preference preference) {
+             super.onDisplayPreferenceDialog(preference);
 diff --git a/smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/main/MainApplication.java b/smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/main/MainApplication.java
 index 603978625..5d404a6f0 100644
 --- a/smarttubetv/src/main/java/com/liskovsoft/smartyoutubetv2/tv/ui/main/MainApplication.java

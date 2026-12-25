@@ -1,4 +1,12 @@
 {
+  "9": {
+    "en": [
+      "Highlight currently playing comment timestamp with a live pulsing red dot, auto-focus active row on open, and dynamically follow playback"
+    ],
+    "ru": [
+      "Выделение текущего играющего таймкода в комментариях пульсирующей красной точкой, автофокус на активную строку при открытии и динамическое переключение по ходу видео"
+    ]
+  },
   "8": {
     "en": [
       "Full DNS fallback chain across all resolvers (DoH + plain DNS + System DNS) with localized human-friendly DNS error message"
