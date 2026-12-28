@@ -1,4 +1,12 @@
 {
+  "11": {
+    "en": [
+      "Applied 5s TLS timeout to *.c.youtube.com; compacted Proxy settings dialog (single row for GGC/type, visible test log, reddish Clear button after Test, 1-click D-pad field navigation with cursor at end)"
+    ],
+    "ru": [
+      "Таймаут 5 сек добавлен и для *.c.youtube.com; перекомпоновано окно настроек прокси (GGC и HTTP/SOCKS в одну строку, видимый лог теста, кнопка «Очистить» после «Тест», переход по полям с одного нажатия с курсором в конце)"
+    ]
+  },
   "10": {
     "en": [
       "Increased googlevideo TLS timeout to 5s; added 'Proxy only GGC' option (enabled by default) and 'Clear' button in Proxy settings; disabled auto-opening keyboard when navigating proxy fields"

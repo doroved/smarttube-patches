@@ -1,9 +1,9 @@
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java
 new file mode 100644
-index 0000000..5a77bc2
+index 0000000..75d37d0
 --- /dev/null
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,178 @@
 +package com.liskovsoft.sharedutils.okhttp;
 +
 +import androidx.annotation.NonNull;
@@ -173,7 +173,9 @@ index 0000000..5a77bc2
 +        }
 +
 +        String normalized = normalizeHost(host);
-+        if (normalized != null && normalized.endsWith(".googlevideo.com") && normalized.length() > ".googlevideo.com".length()) {
++        if (normalized != null
++                && ((normalized.endsWith(".googlevideo.com") && normalized.length() > ".googlevideo.com".length())
++                || (normalized.endsWith(".c.youtube.com") && normalized.length() > ".c.youtube.com".length()))) {
 +            return GOOGLEVIDEO_TLS_TIMEOUT_MS;
 +        }
 +
@@ -1262,10 +1264,10 @@ index 8e39ade..2d25033 100644
      }
 diff --git a/sharedutils/src/test/java/com/liskovsoft/sharedutils/okhttp/CustomSniTest.java b/sharedutils/src/test/java/com/liskovsoft/sharedutils/okhttp/CustomSniTest.java
 new file mode 100644
-index 0000000..53d715a
+index 0000000..da39b4d
 --- /dev/null
 +++ b/sharedutils/src/test/java/com/liskovsoft/sharedutils/okhttp/CustomSniTest.java
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,243 @@
 +package com.liskovsoft.sharedutils.okhttp;
 +
 +import org.junit.Test;
@@ -1460,7 +1462,9 @@ index 0000000..53d715a
 +    public void testGooglevideoTlsHandshakeTimeout() throws Exception {
 +        assertEquals(5_000, CustomSniConfig.getTlsHandshakeTimeoutMs("rr1---sn-4g5ednsd.googlevideo.com"));
 +        assertEquals(5_000, CustomSniConfig.getTlsHandshakeTimeoutMs("R2.SN-ABC.C.GOOGLEVIDEO.COM."));
++        assertEquals(5_000, CustomSniConfig.getTlsHandshakeTimeoutMs("rr2---sn-aj5go5-53.c.youtube.com"));
 +        assertEquals(0, CustomSniConfig.getTlsHandshakeTimeoutMs("googlevideo.com"));
++        assertEquals(0, CustomSniConfig.getTlsHandshakeTimeoutMs("c.youtube.com"));
 +        assertEquals(0, CustomSniConfig.getTlsHandshakeTimeoutMs("www.youtube.com"));
 +
 +        SSLContext sslContext = SSLContext.getInstance("TLS");

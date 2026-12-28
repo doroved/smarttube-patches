@@ -662,23 +662,24 @@ index 2c883fbc6..17b68ad2c 100644
          loadedApkField.setAccessible(true);
          Object loadedApk = loadedApkField.get(appContext);
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/proxy/WebProxyDialog.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/proxy/WebProxyDialog.java
-index 9113c9945..d21ec78ef 100644
+index 9113c9945..c03de2c03 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/proxy/WebProxyDialog.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/proxy/WebProxyDialog.java
-@@ -4,8 +4,12 @@ import android.content.Context;
+@@ -4,8 +4,13 @@ import android.content.Context;
  import android.os.Build;
  import android.os.Handler;
  import android.os.Looper;
 +import android.view.KeyEvent;
  import android.view.LayoutInflater;
  import android.view.View;
++import android.view.ViewGroup;
 +import android.view.WindowManager;
 +import android.widget.Button;
 +import android.widget.CheckBox;
  import android.widget.EditText;
  import android.widget.RadioGroup;
  import android.widget.TextView;
-@@ -14,9 +18,9 @@ import androidx.annotation.NonNull;
+@@ -14,9 +19,9 @@ import androidx.annotation.NonNull;
  import androidx.annotation.RequiresApi;
  import androidx.appcompat.app.AlertDialog;
  import com.liskovsoft.sharedutils.helpers.Helpers;
@@ -689,7 +690,7 @@ index 9113c9945..d21ec78ef 100644
  import com.liskovsoft.sharedutils.rx.RxHelper;
  import com.liskovsoft.smartyoutubetv2.common.R;
  import okhttp3.Call;
-@@ -170,22 +174,35 @@ public class WebProxyDialog {
+@@ -170,22 +175,26 @@ public class WebProxyDialog {
          LayoutInflater inflater = LayoutInflater.from(mContext);
          View contentView = inflater.inflate(R.layout.web_proxy_dialog, null);
  
@@ -709,15 +710,6 @@ index 9113c9945..d21ec78ef 100644
 +        proxyOnlyGgcCheckBox.setChecked(GlobalPreferences.instance(mContext).isProxyOnlyGgcEnabled());
 +        proxyOnlyGgcCheckBox.setOnCheckedChangeListener((buttonView, isChecked) ->
 +                GlobalPreferences.instance(mContext).setProxyOnlyGgcEnabled(isChecked));
-+
-+        Button clearBtn = contentView.findViewById(R.id.proxy_clear_btn);
-+        clearBtn.setOnClickListener(v -> {
-+            hostField.setText("");
-+            portField.setText("");
-+            userField.setText("");
-+            passField.setText("");
-+            ((TextView) contentView.findViewById(R.id.proxy_config_message)).setText("");
-+        });
  
          if (mProxyManager.getProxyType() == Proxy.Type.DIRECT) {
 -            ((EditText) contentView.findViewById(R.id.proxy_host)).setText("");
@@ -737,7 +729,7 @@ index 9113c9945..d21ec78ef 100644
              int proxyTypeId = mProxyManager.getProxyType() == Proxy.Type.HTTP ? R.id.proxy_type_http : R.id.proxy_type_socks;
              ((RadioGroup) contentView.findViewById(R.id.proxy_type)).check(proxyTypeId);
          }
-@@ -200,6 +217,10 @@ public class WebProxyDialog {
+@@ -200,9 +209,15 @@ public class WebProxyDialog {
                  .setNegativeButton(android.R.string.cancel, (dialog, which) -> { })
                  .create();
  
@@ -748,10 +740,51 @@ index 9113c9945..d21ec78ef 100644
          mNumTests = 0;
          mProxyConfigDialog.show();
  
-@@ -251,4 +272,27 @@ public class WebProxyDialog {
++        addClearButtonAfterTest(mProxyConfigDialog, hostField, portField, userField, passField);
++
+         mProxyConfigDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener((view) -> {
+             ((TextView) mProxyConfigDialog.findViewById(R.id.proxy_config_message)).setText("");
+             Proxy proxy = null;
+@@ -251,4 +266,85 @@ public class WebProxyDialog {
              }
          });
      }
++
++    private void addClearButtonAfterTest(
++            AlertDialog dialog,
++            EditText hostField,
++            EditText portField,
++            EditText userField,
++            EditText passField) {
++        Button testButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
++        if (testButton == null || !(testButton.getParent() instanceof ViewGroup)) {
++            return;
++        }
++        ViewGroup buttonBar = (ViewGroup) testButton.getParent();
++        int testIndex = buttonBar.indexOfChild(testButton);
++        Button clearButton = new Button(testButton.getContext(), null, android.R.attr.buttonBarButtonStyle);
++        clearButton.setText(R.string.proxy_clear_btn);
++        clearButton.setTextColor(0xFFFF6B6B);
++        clearButton.setFocusable(true);
++        if (testButton.getLayoutParams() != null) {
++            clearButton.setLayoutParams(new ViewGroup.MarginLayoutParams(testButton.getLayoutParams()));
++        }
++        clearButton.setOnClickListener(v -> {
++            for (Call call : mUrlTests) {
++                call.cancel();
++            }
++            mUrlTests.clear();
++            hostField.setText("");
++            portField.setText("");
++            userField.setText("");
++            passField.setText("");
++            TextView msgView = dialog.findViewById(R.id.proxy_config_message);
++            if (msgView != null) {
++                msgView.setText("");
++            }
++        });
++        buttonBar.addView(clearButton, testIndex + 1);
++    }
 +
 +    private static void setupManualKeyboard(EditText... editFields) {
 +        if (editFields == null) {
@@ -764,9 +797,31 @@ index 9113c9945..d21ec78ef 100644
 +            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
 +                editField.setShowSoftInputOnFocus(false);
 +            }
++            editField.setOnFocusChangeListener((v, hasFocus) -> {
++                if (hasFocus && v instanceof EditText) {
++                    EditText et = (EditText) v;
++                    if (et.getText() != null) {
++                        et.setSelection(et.getText().length());
++                    }
++                }
++            });
 +            editField.setOnClickListener(v -> Helpers.showKeyboardAlt(v.getContext(), v));
 +            editField.setOnKeyListener((v, keyCode, event) -> {
-+                if (event.getAction() == KeyEvent.ACTION_UP
++                if (event.getAction() == KeyEvent.ACTION_DOWN) {
++                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
++                        View next = v.focusSearch(View.FOCUS_DOWN);
++                        if (next != null) {
++                            next.requestFocus();
++                            return true;
++                        }
++                    } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
++                        View prev = v.focusSearch(View.FOCUS_UP);
++                        if (prev != null) {
++                            prev.requestFocus();
++                            return true;
++                        }
++                    }
++                } else if (event.getAction() == KeyEvent.ACTION_UP
 +                        && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)) {
 +                    Helpers.showKeyboardAlt(v.getContext(), v);
 +                    return true;
@@ -817,42 +872,92 @@ index 4bfbe6fb6..b585ac2a1 100644
                  playerTweaksData.setPreferredDnsType(customDns);
                  // Restart app to reinit OkHttp internal objects
 diff --git a/common/src/main/res/layout/web_proxy_dialog.xml b/common/src/main/res/layout/web_proxy_dialog.xml
-index c62f38261..690f8b5e1 100644
+index c62f38261..36f72e53c 100644
 --- a/common/src/main/res/layout/web_proxy_dialog.xml
 +++ b/common/src/main/res/layout/web_proxy_dialog.xml
-@@ -64,6 +64,15 @@
+@@ -64,45 +64,56 @@
          android:backgroundTint="@color/dialog_text_color"
          android:textColorHint="@color/white_50" />
  
-+    <CheckBox
-+        android:id="@+id/proxy_only_ggc"
-+        android:layout_width="match_parent"
-+        android:layout_height="wrap_content"
-+        android:layout_marginTop="@dimen/activity_vertical_margin"
-+        android:text="@string/proxy_only_ggc"
-+        android:textColor="@color/dialog_text_color"
-+        android:buttonTint="@color/dialog_text_color" />
-+
-     <TextView
-         android:id="@+id/proxy_type_label"
+-    <TextView
+-        android:id="@+id/proxy_type_label"
++    <LinearLayout
          android:layout_width="match_parent"
-@@ -97,6 +106,16 @@
-             android:buttonTint="@color/dialog_text_color" />
-     </RadioGroup>
+         android:layout_height="wrap_content"
+-        android:layout_marginTop="@dimen/activity_vertical_margin"
+-        android:text="@string/proxy_type"
+-        android:textColor="@color/dialog_text_color"
+-        android:textSize="18sp"
+-        android:padding="5dp" />
+-
+-    <RadioGroup
+-        android:id="@+id/proxy_type"
+-        android:layout_width="match_parent"
+-        android:layout_height="match_parent"
++        android:layout_marginTop="10dp"
++        android:gravity="center_vertical"
+         android:orientation="horizontal">
  
-+    <Button
-+        android:id="@+id/proxy_clear_btn"
-+        style="?android:attr/borderlessButtonStyle"
-+        android:layout_width="wrap_content"
-+        android:layout_height="wrap_content"
-+        android:layout_gravity="start"
-+        android:layout_marginTop="4dp"
-+        android:text="@string/proxy_clear_btn"
-+        android:textColor="@color/dialog_text_color" />
+-        <RadioButton
+-            android:id="@+id/proxy_type_http"
+-            android:layout_width="wrap_content"
++        <CheckBox
++            android:id="@+id/proxy_only_ggc"
++            android:layout_width="0dp"
+             android:layout_height="wrap_content"
+-            android:text="HTTP(S)"
++            android:layout_weight="1"
++            android:text="@string/proxy_only_ggc"
+             android:textColor="@color/dialog_text_color"
+             android:buttonTint="@color/dialog_text_color" />
+ 
+-        <RadioButton
+-            android:id="@+id/proxy_type_socks"
++        <RadioGroup
++            android:id="@+id/proxy_type"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:text="SOCKS"
+-            android:textColor="@color/dialog_text_color"
+-            android:buttonTint="@color/dialog_text_color" />
+-    </RadioGroup>
++            android:layout_marginStart="12dp"
++            android:orientation="horizontal">
 +
++            <RadioButton
++                android:id="@+id/proxy_type_http"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:text="HTTP(S)"
++                android:textColor="@color/dialog_text_color"
++                android:buttonTint="@color/dialog_text_color" />
++
++            <RadioButton
++                android:id="@+id/proxy_type_socks"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:layout_marginStart="8dp"
++                android:text="SOCKS"
++                android:textColor="@color/dialog_text_color"
++                android:buttonTint="@color/dialog_text_color" />
++        </RadioGroup>
++    </LinearLayout>
+ 
      <TextView
          android:id="@+id/proxy_config_message"
          android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+-        android:layout_marginTop="@dimen/activity_vertical_margin"
+-        android:lines="5"
++        android:layout_marginTop="8dp"
++        android:lines="6"
++        android:maxLines="6"
++        android:textSize="13sp"
+         android:textColor="@color/dialog_text_color"
+-        android:padding="5dp" />
++        android:padding="4dp" />
+ </LinearLayout>
+\ No newline at end of file
 diff --git a/common/src/main/res/values-ru/strings.xml b/common/src/main/res/values-ru/strings.xml
 index 3e36f45b1..9fce7ba51 100644
 --- a/common/src/main/res/values-ru/strings.xml
