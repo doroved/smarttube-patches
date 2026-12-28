@@ -1,18 +1,27 @@
 {
   "package": {
     "downloadUrlList_armeabi-v7a": [
-      "https://github.com/doroved/smarttube-patches/releases/download/32.99-doroved-patch-v10/SmartTube_stable_32.99_doroved-patch-v10_armeabi-v7a.apk"
+      "https://github.com/doroved/smarttube-patches/releases/download/32.99-doroved-patch-v11/SmartTube_stable_32.99_doroved-patch-v11_armeabi-v7a.apk"
     ],
     "downloadUrlList_arm64-v8a": [
-      "https://github.com/doroved/smarttube-patches/releases/download/32.99-doroved-patch-v10/SmartTube_stable_32.99_doroved-patch-v10_arm64-v8a.apk"
+      "https://github.com/doroved/smarttube-patches/releases/download/32.99-doroved-patch-v11/SmartTube_stable_32.99_doroved-patch-v11_arm64-v8a.apk"
     ],
     "downloadUrlList_x86": [
-      "https://github.com/doroved/smarttube-patches/releases/download/32.99-doroved-patch-v10/SmartTube_stable_32.99_doroved-patch-v10_x86.apk"
+      "https://github.com/doroved/smarttube-patches/releases/download/32.99-doroved-patch-v11/SmartTube_stable_32.99_doroved-patch-v11_x86.apk"
     ],
     "downloadUrlList": [
-      "https://github.com/doroved/smarttube-patches/releases/download/32.99-doroved-patch-v10/SmartTube_stable_32.99_doroved-patch-v10_universal.apk"
+      "https://github.com/doroved/smarttube-patches/releases/download/32.99-doroved-patch-v11/SmartTube_stable_32.99_doroved-patch-v11_universal.apk"
     ],
-    "downloadUrl": "https://github.com/doroved/smarttube-patches/releases/download/32.99-doroved-patch-v10/SmartTube_stable_32.99_doroved-patch-v10_universal.apk"
+    "downloadUrl": "https://github.com/doroved/smarttube-patches/releases/download/32.99-doroved-patch-v11/SmartTube_stable_32.99_doroved-patch-v11_universal.apk"
+  },
+  "32.99 (by doroved-patch v11)": {
+    "versionCode": 2489011,
+    "changelog": [
+      "[doroved-patch v11] Applied 5s TLS timeout to *.c.youtube.com; compacted Proxy settings dialog (single row for GGC/type, visible test log, reddish Clear button after Test, 1-click D-pad field navigation with cursor at end)"
+    ],
+    "changelog_ru": [
+      "[doroved-patch v11] Таймаут 5 сек добавлен и для *.c.youtube.com; перекомпоновано окно настроек прокси (GGC и HTTP/SOCKS в одну строку, видимый лог теста, кнопка «Очистить» после «Тест», переход по полям с одного нажатия с курсором в конце)"
+    ]
   },
   "32.99 (by doroved-patch v10)": {
     "versionCode": 2489010,
