@@ -1,9 +1,9 @@
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java
 new file mode 100644
-index 0000000..b052e6d
+index 0000000..5a77bc2
 --- /dev/null
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,176 @@
 +package com.liskovsoft.sharedutils.okhttp;
 +
 +import androidx.annotation.NonNull;
@@ -22,7 +22,7 @@ index 0000000..b052e6d
 + */
 +public final class CustomSniConfig {
 +    public static final String DEFAULT_CUSTOM_SNI = "www.google.com";
-+    public static final int GOOGLEVIDEO_TLS_TIMEOUT_MS = 3_000;
++    public static final int GOOGLEVIDEO_TLS_TIMEOUT_MS = 5_000;
 +
 +    private static final class WildcardRule {
 +        final Pattern pattern;
@@ -146,9 +146,25 @@ index 0000000..b052e6d
 +    }
 +
 +    /**
++     * Returns {@code true} if the given host should be routed through the user's proxy
++     * when "Proxy only GGC" mode is enabled (video CDN + YouTube player API to match IP-bound URLs).
++     */
++    public static boolean shouldProxyGgcHost(@Nullable String host) {
++        String normalized = normalizeHost(host);
++        if (normalized == null || normalized.isEmpty()) {
++            return false;
++        }
++        return (normalized.endsWith(".googlevideo.com") && normalized.length() > ".googlevideo.com".length())
++                || (normalized.endsWith(".c.youtube.com") && normalized.length() > ".c.youtube.com".length())
++                || "youtubei.googleapis.com".equals(normalized)
++                || "www.youtube.com".equals(normalized)
++                || "youtube.com".equals(normalized);
++    }
++
++    /**
 +     * Returns a custom TLS handshake / connect timeout in milliseconds for the given host,
 +     * or {@code 0} to keep the default timeout.
-+     * For {@code *.googlevideo.com}, drops stalled TLS connections after 3 seconds so the
++     * For {@code *.googlevideo.com}, drops stalled TLS connections after 5 seconds so the
 +     * player can quickly fail over to another media CDN host.
 +     */
 +    public static int getTlsHandshakeTimeoutMs(@Nullable String host) {
@@ -817,7 +833,7 @@ index 0000000..4d9b84e
 +    }
 +}
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
-index 69ddef4..4d1099b 100644
+index 69ddef4..cae1ef8 100644
 --- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
 @@ -13,10 +13,13 @@ import okhttp3.CipherSuite;
@@ -834,15 +850,25 @@ index 69ddef4..4d1099b 100644
  import okhttp3.logging.HttpLoggingInterceptor;
  
  import javax.net.ssl.SSLContext;
-@@ -30,6 +33,7 @@ import java.net.InetAddress;
+@@ -24,12 +27,17 @@ import javax.net.ssl.SSLSocketFactory;
+ import javax.net.ssl.TrustManager;
+ import javax.net.ssl.TrustManagerFactory;
+ import javax.net.ssl.X509TrustManager;
++import java.io.IOException;
+ import java.net.Authenticator;
+ import java.net.Inet4Address;
+ import java.net.InetAddress;
  import java.net.InetSocketAddress;
  import java.net.PasswordAuthentication;
  import java.net.Proxy;
++import java.net.ProxySelector;
++import java.net.SocketAddress;
++import java.net.URI;
 +import java.net.UnknownHostException;
  import java.security.KeyStore;
  import java.security.cert.CertificateException;
  import java.util.ArrayList;
-@@ -44,6 +48,13 @@ final class OkHttpCommons {
+@@ -44,6 +52,13 @@ final class OkHttpCommons {
      public static final long READ_TIMEOUT_MS = 20_000;
      public static final long WRITE_TIMEOUT_MS = 20_000;
      public static boolean enableProfiler = true;
@@ -856,7 +882,7 @@ index 69ddef4..4d1099b 100644
  
      private OkHttpCommons() {
  
-@@ -241,16 +252,41 @@ final class OkHttpCommons {
+@@ -241,16 +256,41 @@ final class OkHttpCommons {
              final SSLContext sslContext = SSLContext.getInstance("TLSv1.2");
              sslContext.init(null, trustAllCerts, new java.security.SecureRandom());
              // Create an ssl socket factory with our all-trusting manager
@@ -902,7 +928,7 @@ index 69ddef4..4d1099b 100644
      /**
       * Fix for {@link okhttp3.internal.http2.StreamResetException}: stream was reset: CANCEL<br/>
       * Force HTTP 1.1 protocol<br/>
-@@ -270,24 +306,13 @@ final class OkHttpCommons {
+@@ -270,24 +310,13 @@ final class OkHttpCommons {
          // NOTE: replaces the DNS above
          if (GlobalPreferences.sInstance != null) {
              int dnsType = GlobalPreferences.sInstance.getPreferredDnsType();
@@ -929,7 +955,7 @@ index 69ddef4..4d1099b 100644
          fixStreamResetError(okBuilder); // Should I move the line to Retrofit utils?
          enableDecompression(okBuilder);
          //enableRateLimiter(okBuilder)
-@@ -358,6 +383,182 @@ final class OkHttpCommons {
+@@ -358,6 +387,182 @@ final class OkHttpCommons {
          okBuilder.dns(PublicDnsResolver.google());
      }
  
@@ -1112,6 +1138,34 @@ index 69ddef4..4d1099b 100644
      /**
       * Usage: `OkHttpClient newClient = wrapDns(client)`<br></br>
       * https://github.com/square/okhttp/blob/master/okhttp-dnsoverhttps/src/test/java/okhttp3/dnsoverhttps/DohProviders.java
+@@ -393,7 +598,26 @@ final class OkHttpCommons {
+         }
+ 
+         try {
+-            builder.proxy(new Proxy(proxyType, new InetSocketAddress(host, Helpers.parseInt(port))));
++            final Proxy proxy = new Proxy(proxyType, new InetSocketAddress(host, Helpers.parseInt(port)));
++            boolean proxyOnlyGgc = GlobalPreferences.sInstance == null || GlobalPreferences.sInstance.isProxyOnlyGgcEnabled();
++            if (proxyOnlyGgc) {
++                builder.proxySelector(new ProxySelector() {
++                    @Override
++                    public List<Proxy> select(URI uri) {
++                        if (uri != null && CustomSniConfig.shouldProxyGgcHost(uri.getHost())) {
++                            return Collections.singletonList(proxy);
++                        }
++                        return Collections.singletonList(Proxy.NO_PROXY);
++                    }
++
++                    @Override
++                    public void connectFailed(URI uri, SocketAddress sa, IOException ioe) {
++                        Log.w(TAG, "Proxy connect failed for " + uri + ": " + (ioe != null ? ioe.getMessage() : "unknown"));
++                    }
++                });
++            } else {
++                builder.proxy(proxy);
++            }
+         } catch (IllegalArgumentException e) {
+             Log.e(TAG, "Proxy init failed with message: " + e.getMessage());
+         }
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java
 index 7fb25bf..a471d63 100644
 --- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java
@@ -1161,7 +1215,7 @@ index 7fb25bf..a471d63 100644
  }
  
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/GlobalPreferences.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/GlobalPreferences.java
-index 8e39ade..43b63b3 100644
+index 8e39ade..2d25033 100644
 --- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/GlobalPreferences.java
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/prefs/GlobalPreferences.java
 @@ -15,6 +15,9 @@ final public class GlobalPreferences extends SharedPreferencesBase {
@@ -1174,7 +1228,15 @@ index 8e39ade..43b63b3 100644
      public static final String PLAYLIST_TYPE_RECOMMENDATIONS = "playlist_type_recommendations";
      public static final String PLAYLIST_TYPE_SUBSCRIPTIONS = "playlist_type_subscriptions";
      public static final String PLAYLIST_TYPE_HISTORY = "playlist_type_history";
-@@ -151,7 +154,7 @@ final public class GlobalPreferences extends SharedPreferencesBase {
+@@ -30,6 +33,7 @@ final public class GlobalPreferences extends SharedPreferencesBase {
+     private static final String ENABLE_CHANNELS_SERVICE = "enable_channels_service";
+     private static final String PREFERRED_DNS_TYPE = "preferred_dns_type";
+     private static final String CONTENT_BLOCK_ALT_SERVER = "content_block_alt_server";
++    private static final String PROXY_ONLY_GGC = "proxy_only_ggc";
+     private static final String IS_24_HOUR_LOCALE_ENABLED = "is_24_hour_locale_enabled";
+     private static final List<Runnable> sCallbacks = new CopyOnWriteArrayList<>(); // fix ConcurrentModificationException
+ 
+@@ -151,7 +155,7 @@ final public class GlobalPreferences extends SharedPreferencesBase {
      }
  
      public int getPreferredDnsType() {
@@ -1183,12 +1245,27 @@ index 8e39ade..43b63b3 100644
      }
  
      public void setPreferredDnsType(int dnsType) {
+@@ -166,6 +170,14 @@ final public class GlobalPreferences extends SharedPreferencesBase {
+         putBoolean(CONTENT_BLOCK_ALT_SERVER, enable);
+     }
+ 
++    public boolean isProxyOnlyGgcEnabled() {
++        return getBoolean(PROXY_ONLY_GGC, true);
++    }
++
++    public void setProxyOnlyGgcEnabled(boolean enable) {
++        putBoolean(PROXY_ONLY_GGC, enable);
++    }
++
+     public boolean is24HourLocaleEnabled() {
+         return getBoolean(IS_24_HOUR_LOCALE_ENABLED, DateHelper.is24HourLocale());
+     }
 diff --git a/sharedutils/src/test/java/com/liskovsoft/sharedutils/okhttp/CustomSniTest.java b/sharedutils/src/test/java/com/liskovsoft/sharedutils/okhttp/CustomSniTest.java
 new file mode 100644
-index 0000000..cfa944f
+index 0000000..53d715a
 --- /dev/null
 +++ b/sharedutils/src/test/java/com/liskovsoft/sharedutils/okhttp/CustomSniTest.java
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,241 @@
 +package com.liskovsoft.sharedutils.okhttp;
 +
 +import org.junit.Test;
@@ -1381,8 +1458,8 @@ index 0000000..cfa944f
 +
 +    @Test
 +    public void testGooglevideoTlsHandshakeTimeout() throws Exception {
-+        assertEquals(3_000, CustomSniConfig.getTlsHandshakeTimeoutMs("rr1---sn-4g5ednsd.googlevideo.com"));
-+        assertEquals(3_000, CustomSniConfig.getTlsHandshakeTimeoutMs("R2.SN-ABC.C.GOOGLEVIDEO.COM."));
++        assertEquals(5_000, CustomSniConfig.getTlsHandshakeTimeoutMs("rr1---sn-4g5ednsd.googlevideo.com"));
++        assertEquals(5_000, CustomSniConfig.getTlsHandshakeTimeoutMs("R2.SN-ABC.C.GOOGLEVIDEO.COM."));
 +        assertEquals(0, CustomSniConfig.getTlsHandshakeTimeoutMs("googlevideo.com"));
 +        assertEquals(0, CustomSniConfig.getTlsHandshakeTimeoutMs("www.youtube.com"));
 +
@@ -1406,8 +1483,27 @@ index 0000000..cfa944f
 +            long elapsedMs = System.currentTimeMillis() - startMs;
 +
 +            assertTrue("Expected SocketTimeoutException on stalled *.googlevideo.com TLS handshake", timedOut);
-+            assertTrue("Expected handshake timeout around 3s, got " + elapsedMs + "ms", elapsedMs >= 2500 && elapsedMs < 5000);
++            assertTrue("Expected handshake timeout around 5s, got " + elapsedMs + "ms", elapsedMs >= 4500 && elapsedMs < 7500);
 +            assertEquals("Original socket timeout should be restored after handshake", 20_000, sslSocket.getSoTimeout());
 +        }
++    }
++
++    @Test
++    public void testShouldProxyGgcHost() {
++        assertTrue(CustomSniConfig.shouldProxyGgcHost("rr1---sn-u14g55-5m.googlevideo.com"));
++        assertTrue(CustomSniConfig.shouldProxyGgcHost("rr2---sn-aj5go5-53.c.youtube.com"));
++        assertTrue(CustomSniConfig.shouldProxyGgcHost("youtubei.googleapis.com"));
++        assertTrue(CustomSniConfig.shouldProxyGgcHost("www.youtube.com"));
++        assertTrue(CustomSniConfig.shouldProxyGgcHost("youtube.com"));
++
++        assertFalse(CustomSniConfig.shouldProxyGgcHost(null));
++        assertFalse(CustomSniConfig.shouldProxyGgcHost(""));
++        assertFalse(CustomSniConfig.shouldProxyGgcHost("i.ytimg.com"));
++        assertFalse(CustomSniConfig.shouldProxyGgcHost("yt3.ggpht.com"));
++        assertFalse(CustomSniConfig.shouldProxyGgcHost("lh3.googleusercontent.com"));
++        assertFalse(CustomSniConfig.shouldProxyGgcHost("dns.google"));
++        assertFalse(CustomSniConfig.shouldProxyGgcHost("cloudflare-dns.com"));
++        assertFalse(CustomSniConfig.shouldProxyGgcHost("api.sponsor.ajay.app"));
++        assertFalse(CustomSniConfig.shouldProxyGgcHost("github.com"));
 +    }
 +}

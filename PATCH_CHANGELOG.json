@@ -1,4 +1,12 @@
 {
+  "10": {
+    "en": [
+      "Increased googlevideo TLS timeout to 5s; added 'Proxy only GGC' option (enabled by default) and 'Clear' button in Proxy settings; disabled auto-opening keyboard when navigating proxy fields"
+    ],
+    "ru": [
+      "Таймаут TLS для googlevideo увеличен до 5 сек; добавлена галочка «Проксировать только GGC» (вкл. по умолчанию) и кнопка «Очистить» в настройках прокси; отключено автооткрытие клавиатуры при листании полей прокси"
+    ]
+  },
   "9": {
     "en": [
       "Highlight currently playing comment timestamp with a live pulsing red dot, auto-focus active row on open, and dynamically follow playback"
