@@ -52,8 +52,10 @@
 
 - **Не работает SponsorBlock (не пропускает рекламу/интеграции):**
   основной сервер `sponsor.ajay.app` работает через Cloudflare и может блокироваться провайдером. Включите в приложении **Настройки → SponsorBlock → Использовать альтернативный сервер** (`api.sponsor.ajay.app`, прямой сервер без Cloudflare) и перезапустите приложение.
-- **Некоторые видео периодически не запускаются в разное время суток:**
-  из-за нестабильной работы или ограничений на серверах GGC (`*.googlevideo.com`) у отдельных провайдеров часть видео может временно не открываться. Обычно помогает повторный запуск видео позже или смена сети/DNS.
+- **Некоторые видео периодически не запускаются в разное время суток (блокировка GGC провайдером):**
+  из-за нестабильной работы или блокировок серверов GGC (`*.googlevideo.com`) у отдельных провайдеров часть видео может временно не открываться. Если смена DNS не помогает, можно включить встроенный прокси (**Настройки → Общие → Сеть → Веб-прокси**, рекомендуется `SOCKS5`) с включённой галочкой **«Проксировать только YouTube»** — через прокси пойдут только видеопотоки и API YouTube, а обложки, DoH, SponsorBlock и обновления останутся напрямую. Благодаря фейковому SNI `www.google.com` подходит даже РФ VPS (или зарубежный VPS).
+- **Ошибка «Не удалось обработать пакет.» при автообновлении приложения:**
+  обычно возникает из-за нехватки свободного места на ТВ или обрыва загрузки APK с GitHub Releases (`objects.githubusercontent.com`). Освободите ~200 МБ памяти на ТВ, очистите кэш SmartTube и повторите обновление; если провайдер режет загрузку с GitHub — скачайте `*_universal.apk` из раздела Releases вручную.
 - **Ошибка `403` или `PoToken error` после обновления или восстановления бэкапа:**
   откройте настройки Android TV → **Приложения → SmartTube** → **Остановить (Принудительно остановить)** → **Очистить кэш**, затем запустите приложение снова.
 - **Первый запуск видео после чистой установки или очистки кэша может занять чуть больше времени (до 5–10 секунд):**
@@ -74,9 +76,9 @@
 
 ## Структура репозитория
 
-- `01-sharedmodules-custom-sni.patch` — патч для подмодуля `SharedModules` (`CustomSni*`, `OkHttpCommons`, `GlobalPreferences`, `PublicDnsResolver`, юнит-тесты `CustomSniTest`).
+- `01-sharedmodules-custom-sni.patch` — патч для подмодуля `SharedModules` (`CustomSni*`, `OkHttpCommons`, `OkHttpManager`, `GlobalPreferences`, `PublicDnsResolver`, юнит-тесты `CustomSniTest`).
 - `02-mediaservicecore-custom-sni.patch` — патч для подмодуля `MediaServiceCore` (`LoungeService`, `FormatInfoWrapper`).
-- `03-smarttube-custom-sni.patch` — патч для основного репозитория `SmartTube` (`MainApplication`, `ExoMediaSourceFactory`, `Utils`, `ErrorFixerController`, `CommentsController`, `GeneralSettingsPresenter`, `PlayerTweaksData`, `CategoryEmptyError`, `About*`, `strings.xml`, `update_urls.xml`, `build.gradle`).
+- `03-smarttube-custom-sni.patch` — патч для основного репозитория `SmartTube` (`MainApplication`, `ExoMediaSourceFactory`, `SabrLiveHeadFetcher`, `Utils`, `ErrorFixerController`, `CommentsController`, `GeneralSettingsPresenter`, `PlayerTweaksData`, `ProxyManager`, `WebProxyDialog`, `AppDialog*`, `CategoryEmptyError`, `About*`, `strings.xml`, `update_urls.xml`, `build.gradle`).
 - `PATCH_VERSION` — текущая сквозная версия патча (целое число `1..999`).
 - `PATCH_CHANGELOG.json` — описания изменений по версиям патча для `stable.json` и релизов.
 - `stable.json` — манифест автообновлений (обновляется автоматически в CI).
