@@ -1,6 +1,6 @@
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java
 new file mode 100644
-index 0000000..75d37d0
+index 0000000..ecc931b
 --- /dev/null
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java
 @@ -0,0 +1,178 @@
@@ -147,7 +147,7 @@ index 0000000..75d37d0
 +
 +    /**
 +     * Returns {@code true} if the given host should be routed through the user's proxy
-+     * when "Proxy only GGC" mode is enabled (video CDN + YouTube player API to match IP-bound URLs).
++     * when "Proxy only GGC" mode is enabled (video CDN + YouTube player API so GGC geo matches proxy IP).
 +     */
 +    public static boolean shouldProxyGgcHost(@Nullable String host) {
 +        String normalized = normalizeHost(host);
@@ -835,7 +835,7 @@ index 0000000..4d9b84e
 +    }
 +}
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
-index 69ddef4..cae1ef8 100644
+index 69ddef4..0775202 100644
 --- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
 @@ -13,10 +13,13 @@ import okhttp3.CipherSuite;
@@ -852,11 +852,12 @@ index 69ddef4..cae1ef8 100644
  import okhttp3.logging.HttpLoggingInterceptor;
  
  import javax.net.ssl.SSLContext;
-@@ -24,12 +27,17 @@ import javax.net.ssl.SSLSocketFactory;
+@@ -24,18 +27,25 @@ import javax.net.ssl.SSLSocketFactory;
  import javax.net.ssl.TrustManager;
  import javax.net.ssl.TrustManagerFactory;
  import javax.net.ssl.X509TrustManager;
 +import java.io.IOException;
++import java.lang.ref.WeakReference;
  import java.net.Authenticator;
  import java.net.Inet4Address;
  import java.net.InetAddress;
@@ -870,11 +871,19 @@ index 69ddef4..cae1ef8 100644
  import java.security.KeyStore;
  import java.security.cert.CertificateException;
  import java.util.ArrayList;
-@@ -44,6 +52,13 @@ final class OkHttpCommons {
+ import java.util.Arrays;
+ import java.util.Collections;
+ import java.util.List;
++import java.util.concurrent.CopyOnWriteArrayList;
+ import java.util.concurrent.TimeUnit;
+ 
+ final class OkHttpCommons {
+@@ -44,6 +54,14 @@ final class OkHttpCommons {
      public static final long READ_TIMEOUT_MS = 20_000;
      public static final long WRITE_TIMEOUT_MS = 20_000;
      public static boolean enableProfiler = true;
 +    private static final int FALLBACK_DNS_TIMEOUT_SEC = 2;
++    private static final CopyOnWriteArrayList<WeakReference<ConnectionPool>> sConnectionPools = new CopyOnWriteArrayList<>();
 +    private static volatile OkHttpClient sDohBootstrapClient;
 +    private static volatile Dns sGoogleDohDnsRaw;
 +    private static volatile Dns sCloudflareDohDnsRaw;
@@ -884,7 +893,41 @@ index 69ddef4..cae1ef8 100644
  
      private OkHttpCommons() {
  
-@@ -241,16 +256,41 @@ final class OkHttpCommons {
+@@ -101,7 +119,32 @@ final class OkHttpCommons {
+         // NOTE: SocketTimeoutException fix: setup connection pool with 0 (!) idle connections!
+         //okBuilder.connectionPool(new ConnectionPool(0, READ_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+         //okBuilder.connectionPool(new ConnectionPool(10, 24, TimeUnit.HOURS)); // Video unavailable fix???
+-        okBuilder.connectionPool(new ConnectionPool(20, 5, TimeUnit.MINUTES)); // fix npe on pool dispose???
++        ConnectionPool pool = new ConnectionPool(20, 5, TimeUnit.MINUTES); // fix npe on pool dispose???
++        sConnectionPools.add(new WeakReference<>(pool));
++        okBuilder.connectionPool(pool);
++    }
++
++    public static void evictAllConnections() {
++        final List<ConnectionPool> pools = new ArrayList<>();
++        for (WeakReference<ConnectionPool> ref : sConnectionPools) {
++            ConnectionPool pool = ref.get();
++            if (pool != null) {
++                pools.add(pool);
++            } else {
++                sConnectionPools.remove(ref);
++            }
++        }
++        if (pools.isEmpty()) {
++            return;
++        }
++        new Thread(() -> {
++            for (ConnectionPool pool : pools) {
++                try {
++                    pool.evictAll();
++                } catch (Throwable ignored) {
++                }
++            }
++        }, "okhttp-evict-pools").start();
+     }
+ 
+     /**
+@@ -241,16 +284,41 @@ final class OkHttpCommons {
              final SSLContext sslContext = SSLContext.getInstance("TLSv1.2");
              sslContext.init(null, trustAllCerts, new java.security.SecureRandom());
              // Create an ssl socket factory with our all-trusting manager
@@ -930,7 +973,7 @@ index 69ddef4..cae1ef8 100644
      /**
       * Fix for {@link okhttp3.internal.http2.StreamResetException}: stream was reset: CANCEL<br/>
       * Force HTTP 1.1 protocol<br/>
-@@ -270,24 +310,13 @@ final class OkHttpCommons {
+@@ -270,24 +338,13 @@ final class OkHttpCommons {
          // NOTE: replaces the DNS above
          if (GlobalPreferences.sInstance != null) {
              int dnsType = GlobalPreferences.sInstance.getPreferredDnsType();
@@ -957,7 +1000,7 @@ index 69ddef4..cae1ef8 100644
          fixStreamResetError(okBuilder); // Should I move the line to Retrofit utils?
          enableDecompression(okBuilder);
          //enableRateLimiter(okBuilder)
-@@ -358,6 +387,182 @@ final class OkHttpCommons {
+@@ -358,6 +415,182 @@ final class OkHttpCommons {
          okBuilder.dns(PublicDnsResolver.google());
      }
  
@@ -1140,34 +1183,89 @@ index 69ddef4..cae1ef8 100644
      /**
       * Usage: `OkHttpClient newClient = wrapDns(client)`<br></br>
       * https://github.com/square/okhttp/blob/master/okhttp-dnsoverhttps/src/test/java/okhttp3/dnsoverhttps/DohProviders.java
-@@ -393,7 +598,26 @@ final class OkHttpCommons {
+@@ -367,20 +600,53 @@ final class OkHttpCommons {
+     }
+ 
+     private static void setupProxy(OkHttpClient.Builder builder) {
+-        setupProxy(builder, "socksProxyHost", "socksProxyPort", "socksProxyUser", "socksProxyPassword", Proxy.Type.SOCKS);
+-        setupProxy(builder, "https.proxyHost", "https.proxyPort", "https.proxyUser", "https.proxyPassword", Proxy.Type.HTTP);
+-        setupProxy(builder, "http.proxyHost", "http.proxyPort", "http.proxyUser", "http.proxyPassword", Proxy.Type.HTTP);
++        builder.proxySelector(new ProxySelector() {
++            @Override
++            public List<Proxy> select(URI uri) {
++                Proxy ggcProxy = resolveProxy(
++                        "smarttube.ggcProxyHost",
++                        "smarttube.ggcProxyPort",
++                        "smarttube.ggcProxyUser",
++                        "smarttube.ggcProxyPassword",
++                        "HTTP".equalsIgnoreCase(System.getProperty("smarttube.ggcProxyType")) ? Proxy.Type.HTTP : Proxy.Type.SOCKS);
++                if (ggcProxy != null) {
++                    if (uri != null && CustomSniConfig.shouldProxyGgcHost(uri.getHost())) {
++                        return Collections.singletonList(ggcProxy);
++                    }
++                    return Collections.singletonList(Proxy.NO_PROXY);
++                }
++
++                Proxy socksProxy = resolveProxy("socksProxyHost", "socksProxyPort", "socksProxyUser", "socksProxyPassword", Proxy.Type.SOCKS);
++                if (socksProxy != null) {
++                    return Collections.singletonList(socksProxy);
++                }
++                Proxy httpsProxy = resolveProxy("https.proxyHost", "https.proxyPort", "https.proxyUser", "https.proxyPassword", Proxy.Type.HTTP);
++                if (httpsProxy != null) {
++                    return Collections.singletonList(httpsProxy);
++                }
++                Proxy httpProxy = resolveProxy("http.proxyHost", "http.proxyPort", "http.proxyUser", "http.proxyPassword", Proxy.Type.HTTP);
++                if (httpProxy != null) {
++                    return Collections.singletonList(httpProxy);
++                }
++                return Collections.singletonList(Proxy.NO_PROXY);
++            }
++
++            @Override
++            public void connectFailed(URI uri, SocketAddress sa, IOException ioe) {
++                Log.w(TAG, "Proxy connect failed for " + uri + ": " + (ioe != null ? ioe.getMessage() : "unknown"));
++            }
++        });
+     }
+ 
+     // https://stackoverflow.com/questions/35554380/okhttpclient-proxy-authentication-how-to
+-    private static void setupProxy(Builder builder, String proxyHost, String proxyPort, String proxyUser, String proxyPassword, Proxy.Type proxyType) {
++    private static Proxy resolveProxy(String proxyHost, String proxyPort, String proxyUser, String proxyPassword, Proxy.Type proxyType) {
+         String host = System.getProperty(proxyHost);
+         String port = System.getProperty(proxyPort);
+         String user = System.getProperty(proxyUser);
+         String password = System.getProperty(proxyPassword);
+ 
+         if (host == null || port == null) {
+-            return;
++            return null;
+         }
+ 
+         if (user != null && password != null) {
+@@ -393,9 +659,10 @@ final class OkHttpCommons {
          }
  
          try {
 -            builder.proxy(new Proxy(proxyType, new InetSocketAddress(host, Helpers.parseInt(port))));
-+            final Proxy proxy = new Proxy(proxyType, new InetSocketAddress(host, Helpers.parseInt(port)));
-+            boolean proxyOnlyGgc = GlobalPreferences.sInstance == null || GlobalPreferences.sInstance.isProxyOnlyGgcEnabled();
-+            if (proxyOnlyGgc) {
-+                builder.proxySelector(new ProxySelector() {
-+                    @Override
-+                    public List<Proxy> select(URI uri) {
-+                        if (uri != null && CustomSniConfig.shouldProxyGgcHost(uri.getHost())) {
-+                            return Collections.singletonList(proxy);
-+                        }
-+                        return Collections.singletonList(Proxy.NO_PROXY);
-+                    }
-+
-+                    @Override
-+                    public void connectFailed(URI uri, SocketAddress sa, IOException ioe) {
-+                        Log.w(TAG, "Proxy connect failed for " + uri + ": " + (ioe != null ? ioe.getMessage() : "unknown"));
-+                    }
-+                });
-+            } else {
-+                builder.proxy(proxy);
-+            }
++            return new Proxy(proxyType, new InetSocketAddress(host, Helpers.parseInt(port)));
          } catch (IllegalArgumentException e) {
              Log.e(TAG, "Proxy init failed with message: " + e.getMessage());
++            return null;
          }
+     }
+ }
+diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpManager.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpManager.java
+index 7bae6b6..1ce67b6 100644
+--- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpManager.java
++++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpManager.java
+@@ -38,6 +38,7 @@ public class OkHttpManager {
+ 
+     public static void unhold() {
+         sInstance = null;
++        OkHttpCommons.evictAllConnections();
+     }
+ 
+     public Response doRequest(String url) {
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java
 index 7fb25bf..a471d63 100644
 --- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java

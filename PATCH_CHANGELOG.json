@@ -1,4 +1,12 @@
 {
+  "12": {
+    "en": [
+      "Fix SOCKS5 global proxy leak so 'Proxy only YouTube' routes only YouTube/GGC via dynamic ProxySelector; force proxy on Test button; evict OkHttp pools asynchronously on proxy change; increase SabrLiveHead redirects (5) and timeout (10s) for live streams over proxy; match Clear button focus highlight"
+    ],
+    "ru": [
+      "Исправлена утечка глобального SOCKS5: «Проксировать только YouTube» теперь пускает через прокси строго только YouTube/GGC через динамический ProxySelector; кнопка «Тест» всегда проверяет прокси напрямую; добавлен фоновый сброс пулов OkHttp и увеличены редиректы SabrLiveHead (5 / 10 сек) для стабильных стримов; поправлено выделение кнопки «Очистить»"
+    ]
+  },
   "11": {
     "en": [
       "Applied 5s TLS timeout to *.c.youtube.com; compacted Proxy settings dialog (single row for GGC/type, visible test log, reddish Clear button after Test, 1-click D-pad field navigation with cursor at end)"
