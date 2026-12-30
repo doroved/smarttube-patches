@@ -871,10 +871,10 @@ index 0000000..cc1d14c
 +}
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/DisorderSocket.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/DisorderSocket.java
 new file mode 100644
-index 0000000..80327ad
+index 0000000..a6409ea
 --- /dev/null
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/DisorderSocket.java
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,416 @@
 +package com.liskovsoft.sharedutils.okhttp;
 +
 +import android.os.Build;
@@ -1049,7 +1049,7 @@ index 0000000..80327ad
 +            try {
 +                origTtl = setSocketTtl(1);
 +            } catch (Throwable e) {
-+                Log.w(TAG, "GGC disorder: failed to set TTL=1 for %s (%s), falling back to passthrough",
++                safeLogWarn("GGC disorder: failed to set TTL=1 for %s (%s), falling back to passthrough",
 +                        mTargetHost, e.getMessage());
 +                out.write(b, off, len);
 +                return;
@@ -1067,15 +1067,31 @@ index 0000000..80327ad
 +                try {
 +                    setSocketTtl(origTtl);
 +                } catch (Throwable e) {
-+                    Log.w(TAG, "GGC disorder: failed to restore TTL=%d for %s (%s)",
++                    safeLogWarn("GGC disorder: failed to restore TTL=%d for %s (%s)",
 +                            origTtl, mTargetHost, e.getMessage());
 +                }
 +            }
 +
 +            out.write(b, off + splitPos, len - splitPos);
 +            out.flush();
-+            Log.i(TAG, "GGC disorder split: host=%s, len=%d, splitPos=%d, origTtl=%d, delayMs=%d",
++            safeLogInfo("GGC disorder split: host=%s, len=%d, splitPos=%d, origTtl=%d, delayMs=%d",
 +                    mTargetHost, len, splitPos, origTtl, DISORDER_DELAY_MS);
++        }
++
++        private void safeLogWarn(String msg, Object... args) {
++            try {
++                Log.w(TAG, msg, args);
++            } catch (Throwable ignored) {
++                // Ignore unmocked android.util.Log in JVM unit tests
++            }
++        }
++
++        private void safeLogInfo(String msg, Object... args) {
++            try {
++                Log.i(TAG, msg, args);
++            } catch (Throwable ignored) {
++                // Ignore unmocked android.util.Log in JVM unit tests
++            }
 +        }
 +
 +        @Override
