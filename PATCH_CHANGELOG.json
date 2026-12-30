@@ -1,4 +1,12 @@
 {
+  "13": {
+    "en": [
+      "Added userspace TCP disorder (TTL=1 split mid-SNI with 20ms delay) for direct *.googlevideo.com and *.c.youtube.com connections to bypass ISP TLS/DPI blocking on GGC without proxy/VPN (automatically disabled when a proxy is configured)"
+    ],
+    "ru": [
+      "Добавлен встроенный TCP disorder (разрез TLS ClientHello посередине фейк-SNI с TTL=1 и паузой 20 мс) для прямых подключений к *.googlevideo.com и *.c.youtube.com — обход DPI-блокировки TLS на серверах GGC без прокси и VPN (автоматически отключается, если настроен прокси)"
+    ]
+  },
   "12": {
     "en": [
       "Fix SOCKS5 global proxy leak so 'Proxy only YouTube' routes only YouTube/GGC via dynamic ProxySelector; force proxy on Test button; evict OkHttp pools asynchronously on proxy change; increase SabrLiveHead redirects (5) and timeout (10s) for live streams over proxy; match Clear button focus highlight"

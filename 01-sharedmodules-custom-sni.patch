@@ -1,9 +1,9 @@
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java
 new file mode 100644
-index 0000000..ecc931b
+index 0000000..75af5c7
 --- /dev/null
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniConfig.java
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,208 @@
 +package com.liskovsoft.sharedutils.okhttp;
 +
 +import androidx.annotation.NonNull;
@@ -180,6 +180,36 @@ index 0000000..ecc931b
 +        }
 +
 +        return 0;
++    }
++
++    /**
++     * Returns {@code true} if userspace TCP disorder (TTL=1 split mid-SNI) should be applied
++     * for the given host (direct GGC media streams only).
++     */
++    public static boolean shouldApplyDisorder(@Nullable String host) {
++        if (!sEnabled) {
++            return false;
++        }
++
++        String normalized = normalizeHost(host);
++        return normalized != null
++                && ((normalized.endsWith(".googlevideo.com") && normalized.length() > ".googlevideo.com".length())
++                || (normalized.endsWith(".c.youtube.com") && normalized.length() > ".c.youtube.com".length()));
++    }
++
++    /**
++     * Returns {@code true} if a proxy is currently configured for GGC traffic via system properties.
++     * When a proxy is active, TCP disorder must be skipped so TTL=1 packets are not sent to the proxy.
++     */
++    public static boolean isProxyConfiguredForGgc() {
++        return isNonEmptyProperty("smarttube.ggcProxyHost")
++                || isNonEmptyProperty("socksProxyHost")
++                || isNonEmptyProperty("https.proxyHost");
++    }
++
++    private static boolean isNonEmptyProperty(String key) {
++        String value = System.getProperty(key);
++        return value != null && !value.trim().isEmpty();
 +    }
 +}
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniHelper.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniHelper.java
@@ -732,10 +762,10 @@ index 0000000..a8f5152
 +}
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniSSLSocketFactory.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniSSLSocketFactory.java
 new file mode 100644
-index 0000000..4d9b84e
+index 0000000..cc1d14c
 --- /dev/null
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/CustomSniSSLSocketFactory.java
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,103 @@
 +package com.liskovsoft.sharedutils.okhttp;
 +
 +import java.io.IOException;
@@ -781,7 +811,12 @@ index 0000000..4d9b84e
 +            return mDelegate.createSocket(s, host, port, autoClose);
 +        }
 +
-+        Socket sslSocket = mDelegate.createSocket(s, customSni, port, autoClose);
++        Socket underlying = s;
++        if (CustomSniConfig.shouldApplyDisorder(host) && !CustomSniConfig.isProxyConfiguredForGgc()) {
++            underlying = new DisorderSocket(s, host, customSni);
++        }
++
++        Socket sslSocket = mDelegate.createSocket(underlying, customSni, port, autoClose);
 +        if (sslSocket instanceof SSLSocket) {
 +            int handshakeTimeoutMs = CustomSniConfig.getTlsHandshakeTimeoutMs(host);
 +            return new CustomSniSSLSocket((SSLSocket) sslSocket, customSni, handshakeTimeoutMs);
@@ -832,6 +867,412 @@ index 0000000..4d9b84e
 +    @Override
 +    public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
 +        return mDelegate.createSocket(address, port, localAddress, localPort);
++    }
++}
+diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/DisorderSocket.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/DisorderSocket.java
+new file mode 100644
+index 0000000..80327ad
+--- /dev/null
++++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/DisorderSocket.java
+@@ -0,0 +1,400 @@
++package com.liskovsoft.sharedutils.okhttp;
++
++import android.os.Build;
++import android.os.ParcelFileDescriptor;
++
++import com.liskovsoft.sharedutils.mylogger.Log;
++
++import java.io.FileDescriptor;
++import java.io.FilterOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
++import java.lang.reflect.Method;
++import java.net.Inet6Address;
++import java.net.InetAddress;
++import java.net.Socket;
++import java.net.SocketAddress;
++import java.net.SocketException;
++import java.nio.channels.SocketChannel;
++import java.nio.charset.StandardCharsets;
++
++/**
++ * Delegating plain TCP {@link Socket} wrapper that performs userspace TCP disorder
++ * (TTL=1 split mid-SNI with a 20ms delay, matching proxer's {@code disorder.rs})
++ * on the first TLS ClientHello write.
++ *
++ * <p>Because {@code super()} creates a {@link Socket} without a connected {@link FileDescriptor},
++ * Conscrypt's {@code OpenSSLSocketFactoryImpl.createSocket(Socket, String, int, boolean)}
++ * detects {@code hasFileDescriptor == false} and automatically uses {@code ConscryptEngineSocket},
++ * routing the TLS ClientHello through {@link #getOutputStream()}.</p>
++ */
++public class DisorderSocket extends Socket {
++    private static final String TAG = DisorderSocket.class.getSimpleName();
++    private static final long DISORDER_DELAY_MS = 20L;
++    private static final int DEFAULT_TTL = 64;
++    private static final int IPPROTO_IP = 0;
++    private static final int IP_TTL = 2;
++    private static final int IPPROTO_IPV6 = 41;
++    private static final int IPV6_UNICAST_HOPS = 16;
++
++    private final Socket mDelegate;
++    private final String mTargetHost;
++    private final String mFakeSni;
++    private OutputStream mOutputStream;
++    private ParcelFileDescriptor mHeldPfd;
++
++    public DisorderSocket(Socket delegate, String targetHost, String fakeSni) {
++        mDelegate = delegate;
++        mTargetHost = targetHost;
++        mFakeSni = fakeSni;
++    }
++
++    static int findSplitPos(byte[] buf, int off, int len, String sni) {
++        if (buf == null || len <= 5 || (buf[off] & 0xFF) != 0x16 || (buf[off + 1] & 0xFF) != 0x03) {
++            return -1;
++        }
++
++        if (sni != null && !sni.isEmpty()) {
++            byte[] needle = sni.getBytes(StandardCharsets.US_ASCII);
++            int idx = indexOf(buf, off, len, needle);
++            if (idx >= 0) {
++                int pos = idx + Math.max(1, needle.length / 2);
++                if (pos < len) {
++                    return pos;
++                }
++            }
++        }
++
++        return 1;
++    }
++
++    private static int indexOf(byte[] haystack, int off, int len, byte[] needle) {
++        if (needle.length == 0 || needle.length > len) {
++            return -1;
++        }
++        int max = len - needle.length;
++        for (int i = 0; i <= max; i++) {
++            boolean match = true;
++            for (int j = 0; j < needle.length; j++) {
++                if (haystack[off + i + j] != needle[j]) {
++                    match = false;
++                    break;
++                }
++            }
++            if (match) {
++                return i;
++            }
++        }
++        return -1;
++    }
++
++    private int setSocketTtl(int ttl) throws Exception {
++        ParcelFileDescriptor pfd = ParcelFileDescriptor.fromSocket(mDelegate);
++        try {
++            FileDescriptor fd = pfd.getFileDescriptor();
++            InetAddress addr = mDelegate.getInetAddress();
++            if (addr == null) {
++                addr = mDelegate.getLocalAddress();
++            }
++            boolean isIpv6 = addr instanceof Inet6Address;
++            int level = isIpv6 ? IPPROTO_IPV6 : IPPROTO_IP;
++            int opt = isIpv6 ? IPV6_UNICAST_HOPS : IP_TTL;
++
++            Class<?> osClass = Class.forName("android.system.Os");
++            int prevTtl = DEFAULT_TTL;
++            try {
++                Method getsockoptInt = osClass.getMethod("getsockoptInt", FileDescriptor.class, int.class, int.class);
++                Object result = getsockoptInt.invoke(null, fd, level, opt);
++                if (result instanceof Integer) {
++                    prevTtl = (Integer) result;
++                }
++            } catch (Throwable ignored) {
++                // Keep DEFAULT_TTL fallback
++            }
++
++            Method setsockoptInt = osClass.getMethod("setsockoptInt", FileDescriptor.class, int.class, int.class, int.class);
++            setsockoptInt.invoke(null, fd, level, opt, ttl);
++            return prevTtl;
++        } finally {
++            if (Build.VERSION.SDK_INT >= 29) {
++                try {
++                    pfd.close();
++                } catch (IOException ignored) {
++                }
++            } else {
++                // Keep a reference on API < 29 so GC does not finalize/close the underlying FD prematurely
++                mHeldPfd = pfd;
++            }
++        }
++    }
++
++    @Override
++    public synchronized OutputStream getOutputStream() throws IOException {
++        if (mOutputStream == null) {
++            mOutputStream = new DisorderOutputStream(mDelegate.getOutputStream());
++        }
++        return mOutputStream;
++    }
++
++    private final class DisorderOutputStream extends FilterOutputStream {
++        private boolean mPassthrough;
++
++        DisorderOutputStream(OutputStream out) {
++            super(out);
++        }
++
++        @Override
++        public void write(int b) throws IOException {
++            write(new byte[]{(byte) b}, 0, 1);
++        }
++
++        @Override
++        public void write(byte[] b, int off, int len) throws IOException {
++            if (mPassthrough) {
++                out.write(b, off, len);
++                return;
++            }
++
++            mPassthrough = true;
++            int splitPos = findSplitPos(b, off, len, mFakeSni);
++            if (splitPos <= 0) {
++                out.write(b, off, len);
++                return;
++            }
++
++            try {
++                mDelegate.setTcpNoDelay(true);
++            } catch (Throwable ignored) {
++            }
++
++            int origTtl;
++            try {
++                origTtl = setSocketTtl(1);
++            } catch (Throwable e) {
++                Log.w(TAG, "GGC disorder: failed to set TTL=1 for %s (%s), falling back to passthrough",
++                        mTargetHost, e.getMessage());
++                out.write(b, off, len);
++                return;
++            }
++
++            try {
++                out.write(b, off, splitPos);
++                out.flush();
++                try {
++                    Thread.sleep(DISORDER_DELAY_MS);
++                } catch (InterruptedException ie) {
++                    Thread.currentThread().interrupt();
++                }
++            } finally {
++                try {
++                    setSocketTtl(origTtl);
++                } catch (Throwable e) {
++                    Log.w(TAG, "GGC disorder: failed to restore TTL=%d for %s (%s)",
++                            origTtl, mTargetHost, e.getMessage());
++                }
++            }
++
++            out.write(b, off + splitPos, len - splitPos);
++            out.flush();
++            Log.i(TAG, "GGC disorder split: host=%s, len=%d, splitPos=%d, origTtl=%d, delayMs=%d",
++                    mTargetHost, len, splitPos, origTtl, DISORDER_DELAY_MS);
++        }
++
++        @Override
++        public void flush() throws IOException {
++            out.flush();
++        }
++
++        @Override
++        public void close() throws IOException {
++            out.close();
++        }
++    }
++
++    @Override
++    public InputStream getInputStream() throws IOException {
++        return mDelegate.getInputStream();
++    }
++
++    @Override
++    public synchronized void close() throws IOException {
++        mHeldPfd = null;
++        mDelegate.close();
++    }
++
++    @Override
++    public boolean isClosed() {
++        return mDelegate.isClosed();
++    }
++
++    @Override
++    public boolean isConnected() {
++        return mDelegate.isConnected();
++    }
++
++    @Override
++    public boolean isBound() {
++        return mDelegate.isBound();
++    }
++
++    @Override
++    public boolean isInputShutdown() {
++        return mDelegate.isInputShutdown();
++    }
++
++    @Override
++    public boolean isOutputShutdown() {
++        return mDelegate.isOutputShutdown();
++    }
++
++    @Override
++    public void shutdownInput() throws IOException {
++        mDelegate.shutdownInput();
++    }
++
++    @Override
++    public void shutdownOutput() throws IOException {
++        mDelegate.shutdownOutput();
++    }
++
++    @Override
++    public InetAddress getInetAddress() {
++        return mDelegate.getInetAddress();
++    }
++
++    @Override
++    public InetAddress getLocalAddress() {
++        return mDelegate.getLocalAddress();
++    }
++
++    @Override
++    public int getPort() {
++        return mDelegate.getPort();
++    }
++
++    @Override
++    public int getLocalPort() {
++        return mDelegate.getLocalPort();
++    }
++
++    @Override
++    public SocketAddress getRemoteSocketAddress() {
++        return mDelegate.getRemoteSocketAddress();
++    }
++
++    @Override
++    public SocketAddress getLocalSocketAddress() {
++        return mDelegate.getLocalSocketAddress();
++    }
++
++    @Override
++    public synchronized void setSoTimeout(int timeout) throws SocketException {
++        mDelegate.setSoTimeout(timeout);
++    }
++
++    @Override
++    public synchronized int getSoTimeout() throws SocketException {
++        return mDelegate.getSoTimeout();
++    }
++
++    @Override
++    public void setTcpNoDelay(boolean on) throws SocketException {
++        mDelegate.setTcpNoDelay(on);
++    }
++
++    @Override
++    public boolean getTcpNoDelay() throws SocketException {
++        return mDelegate.getTcpNoDelay();
++    }
++
++    @Override
++    public void setKeepAlive(boolean on) throws SocketException {
++        mDelegate.setKeepAlive(on);
++    }
++
++    @Override
++    public boolean getKeepAlive() throws SocketException {
++        return mDelegate.getKeepAlive();
++    }
++
++    @Override
++    public synchronized void setSendBufferSize(int size) throws SocketException {
++        mDelegate.setSendBufferSize(size);
++    }
++
++    @Override
++    public synchronized int getSendBufferSize() throws SocketException {
++        return mDelegate.getSendBufferSize();
++    }
++
++    @Override
++    public synchronized void setReceiveBufferSize(int size) throws SocketException {
++        mDelegate.setReceiveBufferSize(size);
++    }
++
++    @Override
++    public synchronized int getReceiveBufferSize() throws SocketException {
++        return mDelegate.getReceiveBufferSize();
++    }
++
++    @Override
++    public void setSoLinger(boolean on, int linger) throws SocketException {
++        mDelegate.setSoLinger(on, linger);
++    }
++
++    @Override
++    public int getSoLinger() throws SocketException {
++        return mDelegate.getSoLinger();
++    }
++
++    @Override
++    public void setOOBInline(boolean on) throws SocketException {
++        mDelegate.setOOBInline(on);
++    }
++
++    @Override
++    public boolean getOOBInline() throws SocketException {
++        return mDelegate.getOOBInline();
++    }
++
++    @Override
++    public void setReuseAddress(boolean on) throws SocketException {
++        mDelegate.setReuseAddress(on);
++    }
++
++    @Override
++    public boolean getReuseAddress() throws SocketException {
++        return mDelegate.getReuseAddress();
++    }
++
++    @Override
++    public void setTrafficClass(int tc) throws SocketException {
++        mDelegate.setTrafficClass(tc);
++    }
++
++    @Override
++    public int getTrafficClass() throws SocketException {
++        return mDelegate.getTrafficClass();
++    }
++
++    @Override
++    public SocketChannel getChannel() {
++        return mDelegate.getChannel();
++    }
++
++    @Override
++    public void connect(SocketAddress endpoint) throws IOException {
++        mDelegate.connect(endpoint);
++    }
++
++    @Override
++    public void connect(SocketAddress endpoint, int timeout) throws IOException {
++        mDelegate.connect(endpoint, timeout);
++    }
++
++    @Override
++    public void bind(SocketAddress bindpoint) throws IOException {
++        mDelegate.bind(bindpoint);
 +    }
 +}
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
@@ -1384,10 +1825,10 @@ index 8e39ade..2d25033 100644
      }
 diff --git a/sharedutils/src/test/java/com/liskovsoft/sharedutils/okhttp/CustomSniTest.java b/sharedutils/src/test/java/com/liskovsoft/sharedutils/okhttp/CustomSniTest.java
 new file mode 100644
-index 0000000..da39b4d
+index 0000000..22d0dbb
 --- /dev/null
 +++ b/sharedutils/src/test/java/com/liskovsoft/sharedutils/okhttp/CustomSniTest.java
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,268 @@
 +package com.liskovsoft.sharedutils.okhttp;
 +
 +import org.junit.Test;
@@ -1629,5 +2070,30 @@ index 0000000..da39b4d
 +        assertFalse(CustomSniConfig.shouldProxyGgcHost("cloudflare-dns.com"));
 +        assertFalse(CustomSniConfig.shouldProxyGgcHost("api.sponsor.ajay.app"));
 +        assertFalse(CustomSniConfig.shouldProxyGgcHost("github.com"));
++    }
++
++    @Test
++    public void testDisorderSplitAndConfig() {
++        assertTrue(CustomSniConfig.shouldApplyDisorder("rr1---sn-test.googlevideo.com"));
++        assertTrue(CustomSniConfig.shouldApplyDisorder("rr2---sn-test.c.youtube.com"));
++        assertFalse(CustomSniConfig.shouldApplyDisorder("www.youtube.com"));
++        assertFalse(CustomSniConfig.shouldApplyDisorder("googlevideo.com"));
++        assertFalse(CustomSniConfig.shouldApplyDisorder(null));
++
++        // Non-TLS bytes return -1
++        byte[] nonTls = "GET / HTTP/1.1\r\n".getBytes(StandardCharsets.US_ASCII);
++        assertEquals(-1, DisorderSocket.findSplitPos(nonTls, 0, nonTls.length, "www.google.com"));
++
++        // TLS ClientHello containing "www.google.com" splits right in the middle of SNI
++        byte[] sni = "www.google.com".getBytes(StandardCharsets.US_ASCII);
++        byte[] clientHello = new byte[10 + sni.length + 5];
++        clientHello[0] = 0x16;
++        clientHello[1] = 0x03;
++        clientHello[2] = 0x01;
++        System.arraycopy(sni, 0, clientHello, 10, sni.length);
++        assertEquals(10 + sni.length / 2, DisorderSocket.findSplitPos(clientHello, 0, clientHello.length, "www.google.com"));
++
++        // TLS ClientHello without matching SNI falls back to 1
++        assertEquals(1, DisorderSocket.findSplitPos(clientHello, 0, clientHello.length, "other.example"));
 +    }
 +}
