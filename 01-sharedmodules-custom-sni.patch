@@ -835,10 +835,10 @@ index 0000000..4d9b84e
 +    }
 +}
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
-index 69ddef4..0775202 100644
+index 319dd65..4e93b66 100644
 --- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
 +++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/OkHttpCommons.java
-@@ -13,10 +13,13 @@ import okhttp3.CipherSuite;
+@@ -14,10 +14,13 @@ import okhttp3.CipherSuite;
  import okhttp3.ConnectionPool;
  import okhttp3.ConnectionSpec;
  import okhttp3.Dns;
@@ -852,7 +852,7 @@ index 69ddef4..0775202 100644
  import okhttp3.logging.HttpLoggingInterceptor;
  
  import javax.net.ssl.SSLContext;
-@@ -24,18 +27,25 @@ import javax.net.ssl.SSLSocketFactory;
+@@ -25,18 +28,25 @@ import javax.net.ssl.SSLSocketFactory;
  import javax.net.ssl.TrustManager;
  import javax.net.ssl.TrustManagerFactory;
  import javax.net.ssl.X509TrustManager;
@@ -878,7 +878,7 @@ index 69ddef4..0775202 100644
  import java.util.concurrent.TimeUnit;
  
  final class OkHttpCommons {
-@@ -44,6 +54,14 @@ final class OkHttpCommons {
+@@ -45,6 +55,14 @@ final class OkHttpCommons {
      public static final long READ_TIMEOUT_MS = 20_000;
      public static final long WRITE_TIMEOUT_MS = 20_000;
      public static boolean enableProfiler = true;
@@ -893,7 +893,7 @@ index 69ddef4..0775202 100644
  
      private OkHttpCommons() {
  
-@@ -101,7 +119,32 @@ final class OkHttpCommons {
+@@ -102,7 +120,32 @@ final class OkHttpCommons {
          // NOTE: SocketTimeoutException fix: setup connection pool with 0 (!) idle connections!
          //okBuilder.connectionPool(new ConnectionPool(0, READ_TIMEOUT_MS, TimeUnit.MILLISECONDS));
          //okBuilder.connectionPool(new ConnectionPool(10, 24, TimeUnit.HOURS)); // Video unavailable fix???
@@ -927,7 +927,7 @@ index 69ddef4..0775202 100644
      }
  
      /**
-@@ -241,16 +284,41 @@ final class OkHttpCommons {
+@@ -242,16 +285,41 @@ final class OkHttpCommons {
              final SSLContext sslContext = SSLContext.getInstance("TLSv1.2");
              sslContext.init(null, trustAllCerts, new java.security.SecureRandom());
              // Create an ssl socket factory with our all-trusting manager
@@ -973,7 +973,7 @@ index 69ddef4..0775202 100644
      /**
       * Fix for {@link okhttp3.internal.http2.StreamResetException}: stream was reset: CANCEL<br/>
       * Force HTTP 1.1 protocol<br/>
-@@ -270,24 +338,13 @@ final class OkHttpCommons {
+@@ -271,28 +339,16 @@ final class OkHttpCommons {
          // NOTE: replaces the DNS above
          if (GlobalPreferences.sInstance != null) {
              int dnsType = GlobalPreferences.sInstance.getPreferredDnsType();
@@ -992,15 +992,21 @@ index 69ddef4..0775202 100644
 -            }
 +            okBuilder.dns(createFallbackDnsChain(dnsType));
          }
-         setupProxy(okBuilder); // proxy configured in system props
+-        // Resolves the proxy host on the caller's thread: the client is first made on the main thread at startup (NetworkOnMainThreadException).
+-        // It also freezes the proxy for the client's lifetime. OkHttp's default ProxySelector reads the same system props at each connection.
+-        //setupProxy(okBuilder); // proxy configured in system props
++        // Dynamic ProxySelector reads system/ggcProxy props per-request on network thread (no main-thread DNS, no frozen proxy)
++        setupProxy(okBuilder);
+         // The proxy's login, from the same system props (OkHttp doesn't ask java.net.Authenticator for an HTTP proxy's)
+         okBuilder.proxyAuthenticator(ProxyAuthenticator.INSTANCE);
          setupConnectionFix(okBuilder);
          setupConnectionParams(okBuilder);
          configureToIgnoreCertificate(okBuilder);
 +        setupCustomSni(okBuilder);
          fixStreamResetError(okBuilder); // Should I move the line to Retrofit utils?
+         enableRequestScope(okBuilder);
          enableDecompression(okBuilder);
-         //enableRateLimiter(okBuilder)
-@@ -358,6 +415,182 @@ final class OkHttpCommons {
+@@ -371,6 +427,182 @@ final class OkHttpCommons {
          okBuilder.dns(PublicDnsResolver.google());
      }
  
@@ -1183,7 +1189,7 @@ index 69ddef4..0775202 100644
      /**
       * Usage: `OkHttpClient newClient = wrapDns(client)`<br></br>
       * https://github.com/square/okhttp/blob/master/okhttp-dnsoverhttps/src/test/java/okhttp3/dnsoverhttps/DohProviders.java
-@@ -367,20 +600,53 @@ final class OkHttpCommons {
+@@ -380,20 +612,53 @@ final class OkHttpCommons {
      }
  
      private static void setupProxy(OkHttpClient.Builder builder) {
@@ -1242,7 +1248,7 @@ index 69ddef4..0775202 100644
          }
  
          if (user != null && password != null) {
-@@ -393,9 +659,10 @@ final class OkHttpCommons {
+@@ -406,9 +671,10 @@ final class OkHttpCommons {
          }
  
          try {
@@ -1266,6 +1272,22 @@ index 7bae6b6..1ce67b6 100644
      }
  
      public Response doRequest(String url) {
+diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/ProxyAuthenticator.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/ProxyAuthenticator.java
+index 3ca2141..bb329bf 100644
+--- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/ProxyAuthenticator.java
++++ b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/ProxyAuthenticator.java
+@@ -43,6 +43,11 @@ public final class ProxyAuthenticator implements Authenticator {
+         String user = System.getProperty(prefix + ".proxyUser");
+         String password = System.getProperty(prefix + ".proxyPassword");
+ 
++        if (user == null || user.isEmpty()) {
++            user = System.getProperty("smarttube.ggcProxyUser");
++            password = System.getProperty("smarttube.ggcProxyPassword");
++        }
++
+         if (user == null || user.isEmpty() || password == null) {
+             return null;
+         }
 diff --git a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java b/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java
 index 7fb25bf..a471d63 100644
 --- a/sharedutils/src/main/java/com/liskovsoft/sharedutils/okhttp/PublicDnsResolver.java

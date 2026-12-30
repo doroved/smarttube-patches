@@ -13,10 +13,10 @@ index 35466e810..41ac835cd 100644
  
      buildTypes {
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/errors/CategoryEmptyError.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/errors/CategoryEmptyError.java
-index c7886a051..7f283b290 100644
+index 985c7d00f..d92f7d3ae 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/errors/CategoryEmptyError.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/errors/CategoryEmptyError.java
-@@ -9,6 +9,8 @@ import com.liskovsoft.smartyoutubetv2.common.R;
+@@ -10,6 +10,8 @@ import com.liskovsoft.smartyoutubetv2.common.R;
  import com.liskovsoft.smartyoutubetv2.common.app.presenters.YTSignInPresenter;
  import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
  
@@ -25,9 +25,9 @@ index c7886a051..7f283b290 100644
  public class CategoryEmptyError implements ErrorFragmentData {
      private final Context mContext;
      private final Throwable mError;
-@@ -28,12 +30,32 @@ public class CategoryEmptyError implements ErrorFragmentData {
+@@ -29,12 +31,32 @@ public class CategoryEmptyError implements ErrorFragmentData {
          String result = mContext.getString(R.string.msg_cant_load_content);
-         if (mError != null && !Helpers.containsAny(mError.getMessage(), "fromNullable result is null")) {
+         if (mError != null && !Helpers.containsAny(mError.getMessage(), RxHelper.NULL_RESULT)) {
              String className = mError.getClass().getSimpleName();
 -            result = String.format("%s: %s", className, Utils.getStackTraceAsString(mError));
 -            //result = mError.getMessage();
@@ -61,10 +61,10 @@ index c7886a051..7f283b290 100644
      public String getActionText() {
          return mError != null && Helpers.startsWith(mError.getMessage(), "AuthError") ? mContext.getString(R.string.action_signin) : null;
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
-index 160c917d3..2e4c07197 100644
+index 3f8eef3b7..a57fdda36 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/CommentsController.java
-@@ -1,8 +1,16 @@
+@@ -1,9 +1,17 @@
  package com.liskovsoft.smartyoutubetv2.common.app.models.playback.controllers;
  
  import android.content.Context;
@@ -73,6 +73,7 @@ index 160c917d3..2e4c07197 100644
 +import android.os.Looper;
 +import android.text.SpannableString;
 +import android.text.Spanned;
+ import android.text.TextUtils;
 +import android.text.style.ForegroundColorSpan;
 +import android.text.style.StyleSpan;
  import android.util.Pair;
@@ -81,7 +82,7 @@ index 160c917d3..2e4c07197 100644
  import com.liskovsoft.mediaserviceinterfaces.data.CommentGroup;
  import com.liskovsoft.mediaserviceinterfaces.data.CommentItem;
  import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata;
-@@ -19,8 +27,21 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem
+@@ -21,8 +29,21 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem
  import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
  import io.reactivex.disposables.Disposable;
  
@@ -103,7 +104,7 @@ index 160c917d3..2e4c07197 100644
      private Disposable mCommentsAction;
      private String mLiveChatKey;
      private String mCommentsKey;
-@@ -85,28 +106,19 @@ public class CommentsController extends BasePlayerController {
+@@ -89,28 +110,19 @@ public class CommentsController extends BasePlayerController {
  
              @Override
              public void onCommentClicked(CommentItem commentItem) {
@@ -140,7 +141,7 @@ index 160c917d3..2e4c07197 100644
              }
  
              @Override
-@@ -151,9 +163,17 @@ public class CommentsController extends BasePlayerController {
+@@ -155,9 +167,17 @@ public class CommentsController extends BasePlayerController {
      }
  
      private void disposeActions() {
@@ -158,7 +159,7 @@ index 160c917d3..2e4c07197 100644
      private void loadComments(CommentsReceiver receiver, String commentsKey) {
          disposeActions();
  
-@@ -167,6 +187,244 @@ public class CommentsController extends BasePlayerController {
+@@ -171,6 +191,244 @@ public class CommentsController extends BasePlayerController {
                  );
      }
  
@@ -400,11 +401,11 @@ index 160c917d3..2e4c07197 100644
 +        return result;
 +    }
 +
-     private void showDialog(CommentsReceiver receiver, String title) {
+     private void showDialog(CommentsReceiver receiver, CharSequence title) {
          AppDialogPresenter appDialogPresenter = getAppDialogPresenter();
  
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java
-index 4fccd3e3a..0a4aebd1d 100644
+index 07d4f057c..e34fc651c 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/ErrorFixerController.java
 @@ -9,6 +9,7 @@ import com.google.android.exoplayer2.source.sabr.parser.exceptions.SabrStreamErr
@@ -412,10 +413,10 @@ index 4fccd3e3a..0a4aebd1d 100644
  import com.liskovsoft.sharedutils.helpers.MessageHelpers;
  import com.liskovsoft.sharedutils.mylogger.Log;
 +import com.liskovsoft.sharedutils.okhttp.CustomSniConfig;
+ import com.liskovsoft.sharedutils.rx.RxHelper;
  import com.liskovsoft.smartyoutubetv2.common.R;
  import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
- import com.liskovsoft.smartyoutubetv2.common.app.models.playback.BasePlayerController;
-@@ -80,7 +81,7 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
+@@ -81,7 +82,7 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
              mVideoLoaderController.reloadVideo();
          } else if (isOfflineVideo() && !mBufferingDetector.isPlayable()) {
              int requiredEngine = PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP;
@@ -424,7 +425,7 @@ index 4fccd3e3a..0a4aebd1d 100644
              boolean isCustomEngineEnabled = getPlayerTweaksData().getPlayerDataSource() == requiredEngine;
              boolean isCustomDnsEnabled = getPlayerTweaksData().getPreferredDnsType() == customDns;
              boolean isCustomDnsActive = isCustomEngineEnabled && isCustomDnsEnabled;
-@@ -226,6 +227,9 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
+@@ -227,6 +228,9 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
          if (Helpers.startsWithAny(errorContent, "Unable to connect to")) {
              // No internet connection or WRONG DATE on the device
              // Recently this message starting to show for other unknown reasons
@@ -434,7 +435,7 @@ index 4fccd3e3a..0a4aebd1d 100644
              if (!getPlayerTweaksData().isNetworkErrorFixingDisabled()) {
                  switchNextEngine();
              }
-@@ -435,6 +439,9 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
+@@ -436,6 +440,9 @@ public class ErrorFixerController extends BasePlayerController implements OnLong
      }
  
      private int getNextEngine() {
@@ -445,7 +446,7 @@ index 4fccd3e3a..0a4aebd1d 100644
          Integer[] engineList = Utils.skipCronet() ?
                  new Integer[] { PlayerTweaksData.PLAYER_DATA_SOURCE_DEFAULT, PlayerTweaksData.PLAYER_DATA_SOURCE_OKHTTP } :
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/UiOptionItem.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/UiOptionItem.java
-index ca254568d..8b4474323 100644
+index 30d11dcec..3d8ca14b1 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/UiOptionItem.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/ui/UiOptionItem.java
 @@ -125,6 +125,10 @@ public class UiOptionItem implements OptionItem {
@@ -578,7 +579,7 @@ index 8be909a3d..8e63dae24 100644
 +    }
  }
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java
-index 7ab3ee372..cd03cec41 100644
+index 77714a656..f3c3badda 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/exoplayer/ExoMediaSourceFactory.java
 @@ -39,6 +39,7 @@ import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
@@ -589,7 +590,7 @@ index 7ab3ee372..cd03cec41 100644
  import com.liskovsoft.sharedutils.okhttp.OkHttpManager;
  import com.liskovsoft.smartyoutubetv2.common.exoplayer.errors.DashDefaultLoadErrorHandlingPolicy;
  import com.liskovsoft.smartyoutubetv2.common.exoplayer.errors.SabrDefaultLoadErrorHandlingPolicy;
-@@ -143,6 +144,9 @@ public class ExoMediaSourceFactory {
+@@ -146,6 +147,9 @@ public class ExoMediaSourceFactory {
      private HttpDataSource.Factory buildHttpDataSourceFactory(boolean useBandwidthMeter, int readTimeoutMs) {
          PlayerTweaksData tweaksData = PlayerTweaksData.instance(mContext);
          int source = tweaksData.getPlayerDataSource();
@@ -615,7 +616,7 @@ index 47c5da871..bf760c3f0 100644
      public static void install() {
          SabrLiveHead.setSource(new SabrLiveHeadFetcher());
 diff --git a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerTweaksData.java b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerTweaksData.java
-index 6bc2228c4..6c05fcd2f 100644
+index d3dafee53..351c82161 100644
 --- a/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerTweaksData.java
 +++ b/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/prefs/PlayerTweaksData.java
 @@ -51,6 +51,9 @@ public class PlayerTweaksData implements ProfileChangeListener {
@@ -1105,7 +1106,7 @@ index 80bf351f3..c784e04c2 100644
  </resources>
 \ No newline at end of file
 diff --git a/smarttubetv/build.gradle b/smarttubetv/build.gradle
-index 1ac3e9e1c..2e3361b95 100644
+index c3b5eaf9c..79ade50fc 100644
 --- a/smarttubetv/build.gradle
 +++ b/smarttubetv/build.gradle
 @@ -178,6 +178,9 @@ android {
